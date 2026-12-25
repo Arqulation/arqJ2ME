@@ -742,7 +742,7 @@ op_invokespecial: {
 	struct Method* nearest = callee;
 	if (callee->index >= 0 && callee->owner != owner && isSubclass(owner, callee->owner) && owner->super) {
 		nearest = findMethod(owner->super, callee->name, callee->desc);
-		nearest = nearest ? nearest : callee;
+		nearest = nearest && !(nearest->flags & ACC_STATIC) ? nearest : callee;
 	}
 	if (nearest == callee) {
 		code[pc - code] = Q_INVOKESPECIAL;

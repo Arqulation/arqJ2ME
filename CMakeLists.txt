@@ -53,6 +53,11 @@ endif()
 add_executable(vmrun tests/vmrun.c)
 target_link_libraries(vmrun arq_j2me)
 
+# Loads games, and runs damaged programs and states, for a build with the sanitizers
+add_executable(vmfuzz EXCLUDE_FROM_ALL tests/vmfuzz.c)
+target_include_directories(vmfuzz PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
+target_link_libraries(vmfuzz arq_j2me miniz)
+
 # The libretro core, with Arqulators' libretro pieces (core options, files) and RetroArch's archive reading
 # for games in a .zip or .7z
 add_library(arq_j2me_libretro SHARED libretro/libretro.c)

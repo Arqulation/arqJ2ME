@@ -414,6 +414,9 @@ static bool readClass(struct Vm* vm, struct Class* c) {
 		if (!m->name || !m->desc) {
 			return false;
 		}
+		if (!strcmp(m->name, "<clinit>")) {
+			m->flags |= ACC_STATIC;   // (it is one, whatever its flags say)
+		}
 		int const slots = readDescriptor(m->desc, &m->returns) + !(m->flags & ACC_STATIC);
 		if (slots < !(m->flags & ACC_STATIC) || slots > 255) {
 			return false;
@@ -631,7 +634,7 @@ static bool linkClass(struct Vm* vm, struct Class* c) {
 		if (!(c->flags & ACC_INTERFACE) && overrides(m)) {
 			place(c, m, true);
 		}
-		if (!strcmp(m->name, "<clinit>")) {
+		if (!strcmp(m->name, "<clinit>") && !strcmp(m->desc, "()V")) {
 			c->initializer = m;
 		}
 	}

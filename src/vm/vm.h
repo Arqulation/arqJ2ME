@@ -228,7 +228,8 @@ struct NativeName { const char* name; Native call; };   // "java/lang/Math.sin(D
 // --- What the frontend and the tests use
 
 // The machine for a game, NULL with error set when it can't start. The .jar's bytes are the caller's, kept
-// until vmClose. heapSize is a power of two. main is a class with public static void main(String[]).
+// until vmClose. heapSize is a power of two. main is a class with public static void main(String[]),
+// or NULL to only load the program.
 struct VmConfig {
 	const uint8_t* jar;
 	size_t jarSize;

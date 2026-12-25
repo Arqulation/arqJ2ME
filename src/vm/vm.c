@@ -31,6 +31,22 @@ static size_t lay(struct Vm* vm, uint8_t* block, uint32_t heapSize) {
 	return at;
 }
 
+static bool startMain(struct Vm* vm, const struct VmConfig* config) {
+	const struct Class* const c = findClass(vm, config->main);
+	// (A class that couldn't be linked has no methods that can run)
+	const struct Method* const m = c && !c->broken ? findMethodText(vm, c, "main", "([Ljava/lang/String;)V") : NULL;
+	Ref const arguments = m ? newArray(vm, TYPE(vm->string->id, 1), config->argument ? 1 : 0) : 0;
+	if (arguments && config->argument) {
+		put32(vm, arguments + ARRAY_HEADER, newStringUtf(vm, config->argument));
+	}
+	if (!arguments || !(m->flags & ACC_STATIC) || startThread(vm, arguments, m, 5) < 0) {
+		snprintf(vm->error, sizeof(vm->error), "there's no %s.main to start", config->main);
+		return false;
+	}
+	vm->s->threads[0].object = 0;   // (Thread.currentThread makes it one)
+	return true;
+}
+
 struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) {
 	struct Vm* const vm = calloc(1, sizeof(*vm));
 	if (!vm) {
@@ -67,18 +83,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 			s->threads[i].frame = -1;
 		}
 		heapReset(vm);
-		const struct Class* const c = findClass(vm, config->main);
-		const struct Method* const m = findMethodText(vm, c, "main", "([Ljava/lang/String;)V");
-		Ref const arguments = m && makeSpares(vm) ? newArray(vm, TYPE(vm->string->id, 1), config->argument ? 1 : 0) : 0;
-		if (arguments && config->argument) {
-			put32(vm, arguments + ARRAY_HEADER, newStringUtf(vm, config->argument));
-		}
-		if (!arguments || !(m->flags & ACC_STATIC) || startThread(vm, arguments, m, 5) < 0) {
-			snprintf(vm->error, sizeof(vm->error), "there's no %s.main to start", config->main);
-			good = false;
-		} else {
-			s->threads[0].object = 0;   // (Thread.currentThread makes it one)
-		}
+		good = makeSpares(vm) && (!config->main || startMain(vm, config));
 	}
 	if (!good) {
 		snprintf(error, errorSize, "%s", vm->error);

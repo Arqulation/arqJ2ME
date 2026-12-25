@@ -66,7 +66,8 @@ NATIVE(classNewInstance) {
 	uint32_t const type = mirrorType(vm, REF(0));
 	struct Class* const c = classOfType(vm, type);
 	struct Method* const m = findMethodText(vm, c, "<init>", "()V");
-	if (type >> 16 || TYPE_ID(type) < FIRST_CLASS || (c->flags & (ACC_ABSTRACT | ACC_INTERFACE)) || !m || m->owner != c) {
+	if (type >> 16 || TYPE_ID(type) < FIRST_CLASS || (c->flags & (ACC_ABSTRACT | ACC_INTERFACE)) || !m || m->owner != c ||
+		(m->flags & ACC_STATIC)) {
 		return throwNew(vm, "java/lang/InstantiationException", "%s", c->name);
 	}
 	switch (initClass(vm, c)) {

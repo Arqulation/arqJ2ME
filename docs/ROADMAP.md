@@ -20,7 +20,10 @@ What each milestone keeps to:
 - [x] `java.lang`, `java.io` and `java.util`
 - [x] Save states: every frame of the test programs replays byte for byte, in a second machine too
 - [x] The libretro core opens a `.jar`, a `.jad`, or a `.zip` of them
-- [ ] The app built and run
+- [x] The app built and run
+- [x] Damaged classes and save states can't hurt the machine: `tests/vmfuzz.c`, under the sanitizers
+- [x] Every class of a set of 313 games loads and passes the check of its code
+- [x] Speed: the test programs run at about 450 frames a second on an RK3566 at the normal phone speed
 
 ## 2. MIDP 2.0
 
