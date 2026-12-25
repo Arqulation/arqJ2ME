@@ -92,7 +92,7 @@ static const uint8_t drums[47] = {   // from 35
 	13, 13,
 };
 
-static int16_t sine[1025];
+static int32_t sine[1024];       // a point, and in the upper half how far it is to the next
 static uint16_t gains[513];     // of 65536, for each 0.1875 dB quieter
 
 // Between a recording's samples: WIDE of them, weighed for each 256th of the way, so nothing is heard above what was recorded
@@ -114,8 +114,10 @@ void soundTables(void) {
 	if (steps[0]) {
 		return;
 	}
-	for (int i = 0; i < 1025; i++) {
-		sine[i] = (int16_t) (mathSin((double) i * (6.28318530717958647692 / 1024)) * 32767);
+	for (int i = 0, next = 0; i < 1024; i++) {
+		int const now = next;
+		next = (int16_t) (mathSin((double) (i + 1) * (6.28318530717958647692 / 1024)) * 32767);
+		sine[i] = (next - now) * 65536 + (now & 0xFFFF);
 	}
 	double const pi = 3.14159265358979323846;
 	for (int i = 0; i < SHIFTS; i++) {
@@ -154,8 +156,8 @@ void soundTables(void) {
 }
 
 static int32_t wave(uint32_t phase) {
-	uint32_t const at = phase >> 22, between = phase >> 12 & 1023;
-	return sine[at] + (((sine[at + 1] - sine[at]) * (int32_t) between) >> 10);
+	int32_t const at = sine[phase >> 22];
+	return (int16_t) at + (((at >> 16) * (int32_t) (phase >> 12 & 1023)) >> 10);
 }
 
 // What's taken off a level each block, of 65536, to fall by most of it in ms
@@ -245,7 +247,7 @@ static void swell(const uint8_t* w, struct Voice* v, int i, int note) {
 }
 
 // A block of the voice, or false when it's silent for good
-static bool playOwn(struct Voice* v, const uint8_t* d, int32_t pitch, int32_t out[BLOCK]) {
+static bool playOwn(struct Voice* v, const uint8_t* d, int32_t pitch, int32_t out[BLOCK], bool mute) {
 	// Which waves are heard, and which bend the second, the third and the fourth, by the voice's arrangement
 	static const uint8_t heard[8] = { 2, 3, 15, 8, 8, 10, 9, 13 };
 	static const uint8_t bends[8][3] = { { 1, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 2, 5 }, { 1, 2, 4 }, { 1, 0, 4 }, { 0, 2, 4 }, { 0, 2, 0 } };
@@ -273,7 +275,7 @@ static bool playOwn(struct Voice* v, const uint8_t* d, int32_t pitch, int32_t ou
 		by[i] = (uint32_t) (w[5] >> 4 ? base * (w[5] >> 4) : base / 2);
 		alive |= (heard[kind] >> i & 1) && (v->quiet[i] < SILENT || (!v->falling[i] && w[2] >> 4 && v->stage != RELEASED));
 	}
-	for (int n = 0; n < BLOCK; n++) {
+	for (int n = 0; n < BLOCK && !mute; n++) {
 		int32_t y[4] = { 0 }, sum = 0;
 		for (int i = 0; i < waves; i++) {
 			const uint8_t* const w = d + 2 + 7 * i;
@@ -470,7 +472,8 @@ static const uint8_t* ownVoice(const struct Vm* vm, const struct Playing* p, int
 	return (const uint8_t*) &e[count - 1 - (e[count - 1].time - (uint32_t) own + 1) * (FM_BYTES / sizeof(*e))];
 }
 
-static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][2]) {
+// (mute: only how it goes on, for a phone nobody hears)
+static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][2], bool mute) {
 	const struct Playing* const p = &s->sounds[(v->sound - 1) & (SOUNDS - 1)];
 	const struct Channel* const c = &p->channels[v->channel & 15];
 	int32_t const loud = v->velocity * (c->volume & 127) / 127 * (c->expression & 127) / 127;
@@ -481,11 +484,11 @@ static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v
 	if (v->own) {
 		const uint8_t* const d = ownVoice(vm, p, v->own);
 		int32_t const at = (v->note & 127) * 256 + (((int32_t) (c->bend & 16383) - 8192) * (c->range & 31) >> 5);
-		if (!d || !playOwn(v, d, at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at, out)) {
+		if (!d || !playOwn(v, d, at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at, out, mute)) {
 			v->sound = 0;
 			return;
 		}
-		for (int i = 0; i < BLOCK; i++) {
+		for (int i = 0; i < BLOCK && !mute; i++) {
 			int32_t const y = (int32_t) ((int64_t) out[i] * gain >> 7);
 			mix[i][0] += y * left >> 7;
 			mix[i][1] += y * right >> 7;
@@ -499,7 +502,7 @@ static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v
 		step(&v->level[0], 0, 0, d->length * 3 / 2, 0, 0, 0);
 		step(&v->level[1], 0, 0, d->sweep * 3, 0, 0, 0);
 		gain = gain * d->loud / 100;
-		for (int i = 0; i < BLOCK; i++) {
+		for (int i = 0; i < BLOCK && !mute; i++) {
 			v->phase[0] += now;
 			v->noise ^= v->noise << 13;
 			v->noise ^= v->noise >> 17;
@@ -529,27 +532,43 @@ static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v
 		int32_t const high = at > 84 * 256 ? 256 - (at - 84 * 256) / 46 : 256;
 		int32_t const depth = k->depth * (high < 0 ? 0 : high) >> 8;
 		gain = gain * k->loud / 100;
-		for (int i = 0; i < BLOCK; i++) {
-			int32_t const level = (was2 + (v->level[1] - was2) / BLOCK * i) >> 9;
-			int32_t const m = (wave(v->phase[1] + (uint32_t) (v->last[0] * k->feedback) * 64) * level) >> 15;
-			v->last[0] = m;
-			out[i] = wave(v->phase[0] + (uint32_t) (m * depth) * 1024);
-			v->phase[0] += carrier;
-			v->phase[1] += modulator;
+		uint32_t phase = v->phase[0], phase2 = v->phase[1];
+		int32_t m = v->last[0], level = was2;
+		int32_t const rise = (v->level[1] - was2) / BLOCK, feedback = k->feedback;
+		for (int i = 0; i < BLOCK && !mute; i++) {
+			m = (wave(phase2 + (uint32_t) (m * feedback) * 64) * (level >> 9)) >> 15;
+			out[i] = wave(phase + (uint32_t) (m * depth) * 1024);
+			phase += carrier;
+			phase2 += modulator;
+			level += rise;
 		}
+		v->phase[0] = phase;
+		v->phase[1] = phase2;
+		v->last[0] = m;
 		if (v->level[0] < FULL / 800 && !(v->rising & 1)) {
 			v->sound = 0;
 		}
 	}
 	int32_t const slope = (v->level[0] - was) / BLOCK;
-	for (int i = 0; i < BLOCK; i++) {
+	if (v->patch >= 0) {
+		// (Within 32767 times 65536)
+		for (int i = 0; i < BLOCK && !mute; i++) {
+			out[i] = ((out[i] * ((was + slope * i) >> 8)) >> 16) * gain >> 7;
+		}
+		for (int i = 0; i < BLOCK && !mute; i++) {
+			mix[i][0] += out[i] * left >> 7;
+			mix[i][1] += out[i] * right >> 7;
+		}
+		return;
+	}
+	for (int i = 0; i < BLOCK && !mute; i++) {
 		int32_t const y = (int32_t) (((int64_t) out[i] * ((was + slope * i) >> 8)) >> 16) * gain >> 7;
 		mix[i][0] += y * left >> 7;
 		mix[i][1] += y * right >> 7;
 	}
 }
 
-static void playRecording(struct Vm* vm, struct PhoneState* s, int sound, int32_t mix[BLOCK][2]) {
+static void playRecording(struct Vm* vm, struct PhoneState* s, int sound, int32_t mix[BLOCK][2], bool mute) {
 	struct Playing* const p = &s->sounds[sound];
 	uint32_t count = 0;
 	const int16_t* const from = (const int16_t*) (const void*) arrayData(vm, p->data, &count);
@@ -564,10 +583,19 @@ static void playRecording(struct Vm* vm, struct PhoneState* s, int sound, int32_
 			}
 		}
 		const int16_t* const weights = between[p->fraction >> 8 & (SHIFTS - 1)];
-		int64_t sum = 0;
-		for (int k = 0; k < WIDE; k++) {
-			int64_t const at = (int64_t) p->at + k - (WIDE / 2 - 1);
-			sum += at >= 0 && at < count ? from[at] * weights[k] : 0;
+		int32_t sum = 0;   // (the weights' sizes add up to less than 2^15)
+		if (mute) {
+			// (nobody hears it)
+		} else if (p->at >= WIDE / 2 - 1 && count > WIDE / 2 && p->at < count - WIDE / 2) {
+			const int16_t* const around = from + p->at - (WIDE / 2 - 1);
+			for (int k = 0; k < WIDE; k++) {
+				sum += around[k] * weights[k];
+			}
+		} else {
+			for (int k = 0; k < WIDE; k++) {
+				int64_t const at = (int64_t) p->at + k - (WIDE / 2 - 1);
+				sum += at >= 0 && at < count ? from[at] * weights[k] : 0;
+			}
 		}
 		int32_t const y = (int32_t) (sum >> 14) * (p->volume & 127) / 100;
 		mix[i][0] += y;
@@ -600,13 +628,15 @@ void soundFrame(struct Phone* phone) {
 	struct PhoneState* const s = phone->state;
 	for (int block = 0; block < FRAME_SAMPLES / BLOCK; block++) {
 		int32_t mix[BLOCK][2] = { { 0 } };
+		bool quiet = true;
 		for (int i = 0; i < SOUNDS; i++) {
 			struct Playing* const p = &s->sounds[i];
 			if (!p->id) {
 				continue;
 			}
 			if (p->recorded) {
-				playRecording(vm, s, i, mix);
+				playRecording(vm, s, i, mix, phone->mute);
+				quiet = false;
 				continue;
 			}
 			uint32_t count = 0;
@@ -635,8 +665,13 @@ void soundFrame(struct Phone* phone) {
 		}
 		for (int i = 0; i < VOICES; i++) {
 			if (s->voices[i].sound) {
-				playVoice(vm, s, &s->voices[i], mix);
+				playVoice(vm, s, &s->voices[i], mix, phone->mute);
+				quiet = false;
 			}
+		}
+		if (phone->mute || (quiet && !phone->speaker)) {
+			memset(phone->audio[block * BLOCK], 0, sizeof(phone->audio[0]) * BLOCK);
+			continue;
 		}
 		for (int i = 0; i < BLOCK && phone->speaker; i++) {
 			mix[i][0] = mix[i][1] = throughSpeaker(s, (mix[i][0] + mix[i][1]) / 2);

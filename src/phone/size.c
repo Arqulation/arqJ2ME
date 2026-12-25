@@ -161,6 +161,9 @@ static bool still(const struct PhoneConfig* config, int size) {
 	trial.log = NULL;
 	char error[256];
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
 	size_t const pixels = (size_t) (trial.width * trial.height);
 	uint32_t* const first = malloc(pixels * sizeof(*first));
 	bool same = phone && first;
@@ -201,6 +204,9 @@ static int surrounded(const struct PhoneConfig* config, int board, struct Drawn*
 	trial.log = NULL;
 	char error[256];
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
 	bool full = false;
 	memset(d, 0, sizeof(*d));
 	if (phone) {
@@ -225,6 +231,9 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	trial.log = NULL;
 	char error[256];
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	int best = -1, lead = 0;
 	bool fits = false, middle = false;
@@ -265,7 +274,8 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 }
 
 // By the classes of its own a maker's phones had
-static enum KeyLayout classMaker(const struct Package* package) {
+// lg: whether there's anything in them like the soft keys' code only LG's phones had
+static enum KeyLayout classMaker(const struct Package* package, bool* lg) {
 	static const struct { const char* name; enum KeyLayout layout; } makers[] = {
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
@@ -274,6 +284,7 @@ static enum KeyLayout classMaker(const struct Package* package) {
 		return found;
 	}
 	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && found == LAYOUT_COMMON; i++) {
+		static const uint8_t pushed[3] = { 0x11, 0xFF, 0x36 };   // (sipush -202)
 		mz_zip_archive_file_stat about;
 		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size > 1 << 20 || !strstr(about.m_filename, ".class")) {
 			continue;
@@ -281,6 +292,9 @@ static enum KeyLayout classMaker(const struct Package* package) {
 		size_t const size = (size_t) about.m_uncomp_size;
 		uint8_t* const d = malloc(size + 1);
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, size, 0)) {
+			for (size_t at = 0; at + 3 <= size && !*lg; at++) {
+				*lg = !memcmp(d + at, pushed, 3);
+			}
 			for (int m = 0; m < 2; m++) {
 				size_t const length = strlen(makers[m].name);
 				for (size_t at = 0; at + length <= size && found == LAYOUT_COMMON; at++) {
@@ -294,7 +308,7 @@ static enum KeyLayout classMaker(const struct Package* package) {
 	return found;
 }
 
-enum { KEY_POINTS = 5, KEY_POINT = 180, KEY_FRAMES = 30 };
+enum { KEY_POINTS = 5, KEY_POINT = 180, KEY_FRAMES = 15 };
 
 // The screen some frames after a key's pressed there, on a phone with these key codes: a number for it
 static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum KeyLayout layout, uint32_t key) {
@@ -313,7 +327,8 @@ static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum
 // Whose key codes a game was made for, by the classes it uses or else by which soft keys do something: it's tried on
 // the screen in config, and now and then each maker's are pressed to see
 enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
-	enum KeyLayout found = classMaker(config->package);
+	bool lg = false;
+	enum KeyLayout found = classMaker(config->package, &lg);
 	if (found != LAYOUT_COMMON) {
 		return found;
 	}
@@ -324,6 +339,9 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 	trial.log = NULL;
 	char error[256];
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
 	size_t const size = phone ? vmStateSize(phone->vm) : 0;
 	uint8_t* const state = phone ? malloc(size) : NULL;
 	bool known = !state;
@@ -343,6 +361,9 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 		bool common = false;
 		int most = 0;
 		for (int l = 0; l < KEY_LAYOUTS && !known; l++) {
+			if (order[l] == LAYOUT_LG && !lg) {
+				continue;
+			}
 			bool did[3];
 			for (int k = 0; k < 3; k++) {
 				did[k] = answer(phone, state, size, order[l], 1u << keys[k]) != still;

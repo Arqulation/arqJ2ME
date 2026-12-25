@@ -367,6 +367,39 @@ static const struct Turn { int8_t u0, v0, ux, vx, uy, vy; } turns[8] = {   // (u
 	[4] = { 0, 0, 0, 1, 1, 0 }, [5] = { 0, 1, 0, -1, 1, 0 }, [6] = { 1, 0, 0, 1, -1, 0 }, [7] = { 1, 1, 0, -1, -1, 0 },
 };
 
+// Two dots at a time: most pictures' are there or not, in runs, and few are blended
+static inline void blitRow(uint32_t* to, const uint32_t* row, int64_t across, int64_t count) {
+	uint64_t const there = 0xFF000000FF000000u;
+	int64_t i = 0;
+	for (; i + 2 <= count; i += 2) {
+		uint64_t c;
+		if (across == 1) {
+			memcpy(&c, row + i, sizeof(c));
+		} else {
+			uint32_t const both[2] = { row[i * across], row[(i + 1) * across] };
+			memcpy(&c, both, sizeof(c));
+		}
+		uint64_t const a = c & there;
+		if (a == there) {
+			memcpy(to + i, &c, sizeof(c));
+		} else if (a) {
+			uint32_t both[2];
+			memcpy(both, &c, sizeof(c));
+			for (int k = 0; k < 2; k++) {
+				if (both[k] >> 24) {
+					to[i + k] = blend(to[i + k], both[k]);
+				}
+			}
+		}
+	}
+	for (; i < count; i++) {
+		uint32_t const c = row[i * across];
+		if (c >> 24) {
+			to[i] = blend(to[i], c);
+		}
+	}
+}
+
 // w by h dots of the source from sx, sy (inside it) to x, y
 void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t sx, int64_t sy, int64_t w, int64_t h, int turn, int64_t x,
 	int64_t y, bool opaque) {
@@ -374,6 +407,7 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 	int64_t const dw = turn & 4 ? h : w, dh = turn & 4 ? w : h;
 	int64_t const across = t->ux + t->vx * stride, down = t->uy + t->vy * stride;
 	int64_t const i0 = most(0, s->x0 - x), i1 = least(dw, s->x1 - x), j0 = most(0, s->y0 - y), j1 = least(dh, s->y1 - y);
+	const uint32_t* const whole = from;
 	from += (sy + (t->v0 ? h - 1 : 0)) * stride + sx + (t->u0 ? w - 1 : 0);
 	if (s->drawn && j0 < j1 && i0 < i1) {
 		note(s->drawn, x + i0, y + j0, x + i1, y + j1);
@@ -386,12 +420,17 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 			memmove(to + i0, row + i0, (size_t) (i1 - i0) * sizeof(*to));
 			continue;
 		}
-		for (int64_t i = i0; i < i1; i++) {
-			uint32_t const c = row[i * across];
-			if (c >> 24 == 255) {
-				to[i] = c;
-			} else if (c >> 24) {
-				to[i] = blend(to[i], c);
+		if (across == 1 && (to + i1 <= row + i0 || row + i1 <= to + i0)) {
+			blitRow(to + i0, row + i0, 1, i1 - i0);
+		} else if (across != 1 && s->pixels != whole) {
+			blitRow(to + i0, row + i0 * across, across, i1 - i0);
+		} else {
+			// (A picture onto itself, dot by dot)
+			for (int64_t i = i0; i < i1; i++) {
+				uint32_t const c = row[i * across];
+				if (c >> 24) {
+					to[i] = blend(to[i], c);
+				}
 			}
 		}
 	}

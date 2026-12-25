@@ -5,6 +5,7 @@
 #include "files.h"
 #include "options.h"
 #include "phone/phone.h"
+#include "miniz.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -349,22 +350,96 @@ void retro_unload_game(void) {
 	packageClose(&package);
 }
 
+// What a game was found to be made for is kept in the save folder, as finding it takes seconds on a slow handheld: a
+// line for each game, by what's in its files. A file that's from other rules, or too long, is started again.
+static const char* foundFile(char* path, size_t size) {
+	const char* folder = NULL;
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder) || !folder || !*folder) {
+		return NULL;
+	}
+	int const length = snprintf(path, size, "%s/arqJ2ME screens.txt", folder);
+	return length > 0 && (size_t) length < size ? path : NULL;
+}
+
+static void foundName(char* name, size_t size, const char* screen) {
+	uint32_t const jar = (uint32_t) mz_crc32(MZ_CRC32_INIT, package.jar, package.jarSize);
+	uint32_t const jad = package.descriptor ? (uint32_t) mz_crc32(MZ_CRC32_INIT, (const uint8_t*) package.descriptor, strlen(package.descriptor)) : 0;
+	snprintf(name, size, "%08x-%u-%08x-%s", jar, (unsigned) package.jarSize, jad, screen);
+}
+
+static FILE* openFound(const char* path, const char* mode) {
+	int rules = 0;
+	FILE* const f = fopen(path, mode);
+	if (f && *mode == 'r' && (fscanf(f, "arqJ2ME screens %d\n", &rules) != 1 || rules != FOUND_BY)) {
+		fclose(f);
+		return NULL;
+	}
+	return f;
+}
+
+static bool recall(const char* name, int* w, int* h, int* keys) {
+	char path[4096], line[160], other[96];
+	const char* const at = foundFile(path, sizeof(path));
+	FILE* const f = at ? openFound(at, "r") : NULL;
+	bool found = false;
+	while (f && fgets(line, sizeof(line), f)) {
+		int a, b, c;
+		if (sscanf(line, "%95s %dx%d %d", other, &a, &b, &c) == 4 && !strcmp(name, other) && a > 0 && a <= WIDEST && b > 0 && b <= TALLEST &&
+			c >= -1 && c < KEY_LAYOUTS) {
+			*w = a, *h = b, *keys = c;
+			found = true;
+		}
+	}
+	if (f) {
+		fclose(f);
+	}
+	return found;
+}
+
+static void remember(const char* name, int w, int h, int keys) {
+	char path[4096];
+	const char* const at = foundFile(path, sizeof(path));
+	if (!at) {
+		return;
+	}
+	FILE* f = openFound(at, "r");
+	bool const more = f && !fseek(f, 0, SEEK_END) && ftell(f) < 1 << 18;
+	if (f) {
+		fclose(f);
+	}
+	f = fopen(at, more ? "a" : "w");
+	if (f) {
+		if (!more) {
+			fprintf(f, "arqJ2ME screens %d\n", FOUND_BY);
+		}
+		fprintf(f, "%s %dx%d %d\n", name, w, h, keys);
+		fclose(f);
+	}
+}
+
 // The screen and the keys, for the game in config
 static void readPhone(struct PhoneConfig* config) {
 	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA },
 		{ "lg", LAYOUT_LG } };
 	int const maker = optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), -1);
 	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
-	int w = 240, h = 320;
-	if (!size || sscanf(size, "%dx%d", &w, &h) != 2 || w <= 0 || w > WIDEST || h <= 0 || h > TALLEST) {
+	int w = 240, h = 320, keys = -1;
+	bool const chosen = size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= WIDEST && h > 0 && h <= TALLEST;
+	char name[96];
+	foundName(name, sizeof(name), chosen ? size : "auto");
+	bool const known = recall(name, &w, &h, &keys);
+	if (!chosen && !known) {
 		w = 240, h = 320;
 		phoneSize(config, &w, &h);
 	}
-	width = w;
-	height = h;
-	config->width = w;
-	config->height = h;
-	layout = maker < 0 ? phoneMaker(config) : (enum KeyLayout) maker;
+	config->width = width = w;
+	config->height = height = h;
+	bool const ask = maker < 0 && keys < 0;
+	keys = ask ? (int) phoneMaker(config) : keys;
+	layout = maker < 0 ? (enum KeyLayout) keys : (enum KeyLayout) maker;
+	if (!known || ask) {
+		remember(name, w, h, keys);
+	}
 }
 
 bool retro_load_game(const struct retro_game_info* game) {

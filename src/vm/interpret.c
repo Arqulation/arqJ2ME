@@ -20,6 +20,7 @@ enum {
 	Q_GETFIELD, Q_GETFIELD2, Q_PUTFIELD, Q_PUTFIELD2,
 	Q_INVOKEVIRTUAL, Q_INVOKESPECIAL, Q_INVOKESTATIC, Q_INVOKEINTERFACE,
 	Q_NEW, Q_CHECKCAST, Q_INSTANCEOF,
+	Q_THIS_GETFIELD, Q_LOAD_LOAD,   // (two at once: the first's place in the code has it, and the second is there still)
 	Q_END,
 };
 
@@ -314,10 +315,11 @@ void interpret(struct Vm* vm) {
 		[0] = &&op_nop, &&op_aconst_null, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst, &&op_iconst,
 		&&op_lconst, &&op_lconst, &&op_fconst, &&op_fconst, &&op_fconst, &&op_dconst, &&op_dconst, &&op_bipush, &&op_sipush,
 		&&op_ldc, &&op_ldc_w, &&op_ldc2_w,
-		[21] = &&op_load, &&op_load2, &&op_load, &&op_load2, &&op_load,
+		[21] = &&op_iload, &&op_load2, &&op_load, &&op_load2, &&op_load,
 		[26] = &&op_load_0, &&op_load_1, &&op_load_2, &&op_load_3, &&op_load2_0, &&op_load2_1, &&op_load2_2, &&op_load2_3,
 		&&op_load_0, &&op_load_1, &&op_load_2, &&op_load_3, &&op_load2_0, &&op_load2_1, &&op_load2_2, &&op_load2_3,
-		&&op_load_0, &&op_load_1, &&op_load_2, &&op_load_3,
+		[43] = &&op_load_1, &&op_load_2, &&op_load_3,
+		[42] = &&op_aload_0,
 		[46] = &&op_iaload, &&op_laload, &&op_iaload, &&op_laload, &&op_iaload, &&op_baload, &&op_caload, &&op_saload,
 		[54] = &&op_store, &&op_store2, &&op_store, &&op_store2, &&op_store,
 		[59] = &&op_store_0, &&op_store_1, &&op_store_2, &&op_store_3, &&op_store2_0, &&op_store2_1, &&op_store2_2, &&op_store2_3,
@@ -341,7 +343,7 @@ void interpret(struct Vm* vm) {
 		[202] = &&op_bad,
 		[Q_LDC] = &&q_ldc, &&q_ldc_w, &&q_ldc_string, &&q_ldc_w_string, &&q_ldc2,
 		&&q_getstatic, &&q_getstatic2, &&q_putstatic, &&q_putstatic2, &&q_getfield, &&q_getfield2, &&q_putfield, &&q_putfield2,
-		&&q_invokevirtual, &&q_invokespecial, &&q_invokestatic, &&q_invokeinterface, &&q_new, &&q_checkcast, &&q_instanceof,
+		&&q_invokevirtual, &&q_invokespecial, &&q_invokestatic, &&q_invokeinterface, &&q_new, &&q_checkcast, &&q_instanceof, &&q_this_getfield, &&q_load_load,
 		[Q_END ... 255] = &&op_bad,
 	};
 
@@ -424,6 +426,30 @@ q_ldc_string: q_ldc_w_string: {
 op_load: *sp++ = locals[pc[1]]; ON(2);
 op_load2: { int64_t const v = slot64(&locals[pc[1]]); setSlot64(sp, v); sp += 2; ON(2); }
 op_load_0: *sp++ = locals[0]; ON(1);
+op_iload: {
+	*sp++ = locals[pc[1]];
+	if (pc[2] == 21) {
+		code[pc - code] = Q_LOAD_LOAD;
+	}
+	ON(2);
+}
+op_aload_0: {
+	*sp++ = locals[0];
+	if (pc[1] == Q_GETFIELD) {
+		code[pc - code] = Q_THIS_GETFIELD;
+	}
+	ON(1);
+}
+q_load_load: sp[0] = locals[pc[1]]; sp[1] = locals[pc[3]]; sp += 2; ON(4);
+q_this_getfield: {
+	uint32_t const ref = (uint32_t) locals[0];
+	if (!ref) {
+		*sp++ = 0;
+		ON(1);   // (getfield throws)
+	}
+	memcpy(sp++, AT(ref + own16(pc + 2)), 4);
+	ON(4);
+}
 op_load_1: *sp++ = locals[1]; ON(1);
 op_load_2: *sp++ = locals[2]; ON(1);
 op_load_3: *sp++ = locals[3]; ON(1);

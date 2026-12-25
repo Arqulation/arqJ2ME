@@ -103,6 +103,7 @@ struct Phone {
 	struct Fonts* fonts;
 	int width, height, layout;
 	int missed;                        // attributes the game asked for and hasn't got
+	bool mute;                          // nobody hears it: its sound only goes on, and is silent
 	bool speaker;                       // the sound is as from a phone's own speaker
 	int16_t audio[FRAME_SAMPLES][2];   // the last frame's
 	struct Drawn* drawn;               // NULL when nobody wants to know
@@ -115,7 +116,8 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 void phoneClose(struct Phone* phone);
 // The screen the game was made for (size.c), by trying it for some seconds of its time; false when it doesn't show
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
-// Whose phones it was made for
+// Whose phones it was made for. FOUND_BY goes up when either would find something else for some game.
+enum { FOUND_BY = 1 };
 enum KeyLayout phoneMaker(const struct PhoneConfig* config);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone
