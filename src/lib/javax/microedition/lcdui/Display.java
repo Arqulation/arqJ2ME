@@ -36,6 +36,7 @@ public class Display {
     private int right;
     private int bottom;
     private final Vector serial = new Vector();
+    private long held;               // until when a new screen waits for the game's startApp, 0 when it doesn't
 
     private int pressed;             // keys pressed since GameCanvas last asked
 
@@ -234,6 +235,25 @@ public class Display {
 
     // --- The events thread
 
+    // Phones ran startApp to its end before they told a game that its screen is up, and there are games that count
+    // on what it loads. One that never ends gets its screen all the same.
+    private static final int MOST_HELD = 2000;
+
+    synchronized void starting(boolean yes) {
+        held = yes ? System.currentTimeMillis() + MOST_HELD : 0;
+        Phone.unpark();
+    }
+
+    // For how many ms more, 0 for not
+    private synchronized long holding() {
+        long left = held == 0 ? 0 : held - System.currentTimeMillis();
+        if (left <= 0) {
+            held = 0;
+            return 0;
+        }
+        return left;
+    }
+
     private static void sizeUp(Displayable d) {
         d.settle();
     }
@@ -242,7 +262,7 @@ public class Display {
         Displayable old;
         Displayable next;
         synchronized (this) {
-            if (current == shown) {
+            if (current == shown || holding() != 0) {
                 return false;
             }
             old = shown;
@@ -327,7 +347,9 @@ public class Display {
                 synchronized (this) {
                     d = shown;
                 }
-                Phone.park(d == null ? 0 : d.idle());
+                long idle = d == null ? 0 : d.idle();
+                long wait = holding();
+                Phone.park(wait != 0 && (idle == 0 || wait < idle) ? wait : idle);
             }
         }
     }

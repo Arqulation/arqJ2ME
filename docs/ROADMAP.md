@@ -30,7 +30,6 @@ What each milestone keeps to:
 In the order games need them, from what a set of 313 calls:
 
 - [x] A MIDlet's life: start, exit, its attributes, and a list when a `.jar` holds several games
-- [ ] Pause, when the player leaves the game
 - [x] Canvas, Graphics, images (PNG and baseline JPEG) and fonts, the keypad on a controller, a pointer for touch phones
 - [x] The screen's size, by trying the game out (no file says it), and the keys' codes, with settings over them
 - [x] Record stores, kept as the game's save
@@ -41,7 +40,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Connections and messages that fail at once and cleanly
 - [x] Every one of the 313 games but two 3D ones gets to its first screens or further; games replay from save
       states, and run the same on x86 and ARM
-- [ ] Typing text from a keyboard
+- [x] Typing text from a keyboard
 - [ ] Games played further than their first minute
 
 ## 3. The makers' own classes

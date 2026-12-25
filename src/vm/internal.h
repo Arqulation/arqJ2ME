@@ -107,6 +107,7 @@ enum InitDone initClass(struct Vm* vm, struct Class* c);
 enum NativeDone throwNew(struct Vm* vm, const char* class, const char* format, ...) __attribute__((format(printf, 3, 4)));
 bool makeSpares(struct Vm* vm);
 void fillTrace(struct Vm* vm, Ref throwable);
+void traceThrown(struct Vm* vm, Ref thrown);
 void describeThrowable(struct Vm* vm, Ref throwable, void (*line)(struct Vm*, const char*));
 Ref newString(struct Vm* vm, const uint16_t* chars, uint32_t length);
 Ref newStringUtf(struct Vm* vm, const char* text);   // the class file's UTF-8

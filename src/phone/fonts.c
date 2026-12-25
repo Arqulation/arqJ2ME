@@ -106,7 +106,7 @@ static struct Face* faceOf(struct Fonts* f, int font) {
 }
 
 static void draw(const struct Face* face, unsigned code, struct Glyph* g) {
-	g->advance = (int16_t) (code < ' ' || (code >= 0x7F && code < 0xA0) ? 0 : advanceOf(face, code));
+	g->advance = (int16_t) ((code && code < ' ') || (code >= 0x7F && code < 0xA0) ? 0 : advanceOf(face, code));
 	if (!g->advance) {
 		return;
 	}

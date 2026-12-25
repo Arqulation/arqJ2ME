@@ -250,7 +250,7 @@ NATIVE(threadCount) {
 
 // --- Throwable
 
-NATIVE(throwableFill) { fillTrace(vm, REF(0)); return NATIVE_OK; }
+NATIVE(throwableFill) { fillTrace(vm, REF(0)); traceThrown(vm, REF(0)); return NATIVE_OK; }
 static void printLine(struct Vm* vm, const char* line) {
 	if (vm->print) {
 		vm->print(vm->printUser, line, strlen(line));

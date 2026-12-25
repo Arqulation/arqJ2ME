@@ -103,8 +103,24 @@ static uint32_t stick(unsigned index, bool numbers) {
 		(y < -STICK_REACH ? direction(KEY_UP, numbers) : y > STICK_REACH ? direction(KEY_DOWN, numbers) : 0);
 }
 
+// What's typed on a keyboard since the last frame, for text fields
+static uint16_t typed[TYPED];
+static int typedCount;
+
+static void RETRO_CALLCONV keyboard(bool down, unsigned code, uint32_t character, uint16_t modifiers) {
+	(void) modifiers;
+	uint32_t const c = code == RETROK_BACKSPACE ? '\b' : code == RETROK_RETURN || code == RETROK_KP_ENTER ? '\n' : character;
+	if (down && typedCount < TYPED && (c == '\b' || c == '\n' || (c >= ' ' && c != 0x7F && c < 0xD800))) {
+		typed[typedCount++] = (uint16_t) c;
+	}
+}
+
 static struct PhoneInput readInput(void) {
 	struct PhoneInput in = { 0 };
+	for (int i = 0; i < typedCount; i++) {
+		in.typed[i] = typed[i];
+	}
+	typedCount = 0;
 	for (size_t i = 0; i < BUTTONS; i++) {
 		if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
 			enum PhoneKey const key = buttons[i].key;
@@ -334,6 +350,9 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	describeInput();
+	struct retro_keyboard_callback keys = { keyboard };
+	typedCount = 0;
+	environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keys);
 	return true;
 }
 

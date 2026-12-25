@@ -44,6 +44,11 @@ public final class Shell implements CommandListener {
         Display.PHONE.loop();
     }
 
+    // The game's startApp begins, or has ended
+    public static void starting(boolean yes) {
+        Display.PHONE.starting(yes);
+    }
+
     public static void trouble(String text) {
         Alert a = new Alert("Can't go on", text, null, AlertType.ERROR);
         a.setTimeout(Alert.FOREVER);

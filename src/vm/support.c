@@ -24,6 +24,13 @@ void vmLog(struct Vm* vm, const char* format, ...) {
 
 // --- Exceptions
 
+static void logThrown(struct Vm* vm, const char* line) { vmLog(vm, "%s", line); }
+void traceThrown(struct Vm* vm, Ref thrown) {
+	if (vm->tracing) {
+		describeThrowable(vm, thrown, logThrown);
+	}
+}
+
 enum NativeDone throwNew(struct Vm* vm, const char* class, const char* format, ...) {
 	struct VmState* const s = vm->s;
 	char text[512] = "";
@@ -52,6 +59,7 @@ enum NativeDone throwNew(struct Vm* vm, const char* class, const char* format, .
 		put32(vm, thrown + vm->throwableMessage, newStringUtf(vm, text));
 	}
 	fillTrace(vm, thrown);
+	traceThrown(vm, thrown);
 	s->pending = thrown;
 	return NATIVE_THROW;
 }

@@ -224,6 +224,7 @@ struct Vm {
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
 	const struct NativeName* natives[8];
+	bool tracing;               // log every exception made, caught or not (for the test programs)
 };
 
 struct NativeName { const char* name; Native call; };   // "java/lang/Math.sin(D)D"; a list ends with NULL

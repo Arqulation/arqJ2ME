@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
 	const char* prefix = "frame";
 	const char* stores = NULL;
 	int frames = 600, budget = 400000, wrong = 0;
-	bool states = false, timed = false, sum = false, find = false;
+	bool states = false, timed = false, sum = false, find = false, trace = false;
 	struct Drawn* drawn = NULL;
 	for (int i = 2; i < argc; i++) {
 		const char* const value = i + 1 < argc ? argv[i + 1] : "";
@@ -127,6 +127,7 @@ int main(int argc, char** argv) {
 		case 'c': sum = true; break;
 		case 'm': drawn = calloc(1, sizeof(*drawn)); break;
 		case 'a': find = true; break;
+		case 'x': trace = true; break;
 		case 'q': quiet = true; break;
 		default: fprintf(stderr, "phonerun: %s?\n", argv[i]); return 2;
 		}
@@ -157,6 +158,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	phone->drawn = drawn;
+	phone->vm->tracing = trace;
 	if (stores) {
 		size_t length = 0;
 		uint8_t* const saved = readFile(stores, &length);

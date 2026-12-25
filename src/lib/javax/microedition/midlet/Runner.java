@@ -29,9 +29,12 @@ final class Runner extends Thread implements Shell.Starter {
 
     public void run() {
         try {
+            Shell.starting(true);
             MIDlet game = (MIDlet) Class.forName(wanted).newInstance();
             game.startApp();
+            Shell.starting(false);
         } catch (Throwable e) {
+            Shell.starting(false);
             e.printStackTrace();
             Shell.trouble(wanted + "\n" + e);
         }
