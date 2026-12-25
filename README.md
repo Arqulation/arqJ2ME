@@ -3,8 +3,8 @@
 A libretro core, with its own standalone app, for Java ME (J2ME) phone games: the MIDP games of the
 2000s, for ARM and x86 handhelds.
 
-**In development.** Most games start and get to their menus or into play, with sound, saves and save states. Games
-that draw in 3D don't run yet.
+**In development.** Every game in a set of 313 but one starts and gets to its menus or into play, with sound, saves and
+save states. Each ran for three minutes with keys at random without a crash; few have been played through by hand.
 [docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
 
 ## Playing
@@ -14,6 +14,19 @@ that draw in 3D don't run yet.
   files are never changed, and a `.jad` of your own comes first.
 - **Text fields** take the number keys, as on a phone, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
+- **Screen and keys:** a game's files don't say which phone it was made for, so it's tried out for a moment when it's
+  loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and up to five.
+  Settings under System and Input go over both.
+- **Keys in the app:** arrows and Return, F1 and F4 for the soft keys, Escape for the menu.
+- **Sound From**, under Audio, makes it sound as from the small speaker of a phone.
+
+### Known problems
+
+- Games that draw in 3D (JSR 184 and makers' own) don't run.
+- Few of Motorola's and Sony Ericsson's own classes are there, for want of games that use them.
+- Games that need a server that's gone can't be played, and nothing is sent: a text message a game sends fails, as without
+  a signal.
+- Yamaha MMF tunes use the instruments in the file, but not the drum recordings built into Yamaha's chips.
 
 ## Legal
 
