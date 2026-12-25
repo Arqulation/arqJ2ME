@@ -36,10 +36,10 @@ In the order games need them, from what a set of 313 calls:
 - [x] Commands, forms, lists, text boxes, alerts and tickers
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
-- [ ] Sound: MMF, which is silent so far
+- [x] Sound: Yamaha's MMF, its oldest kind of tune and its 4-bit recordings (with our instruments, not the file's)
 - [x] GameCanvas, sprites, tiled layers
 - [x] Connections and messages that fail at once and cleanly
-- [x] Every one of the 313 games but two 3D ones gets to its first screens or further; games replay from save
+- [x] Every one of the 313 games gets to its first screens or further; games replay from save
       states, and run the same on x86 and ARM
 - [x] Typing text from a keyboard
 - [ ] Games played further than their first minute
@@ -53,6 +53,7 @@ In the order games need them, from what a set of 313 calls:
 
 ## 4. 3D, and speed
 
-- [ ] JSR-184 (M3G)
+- [x] What the games here use of JSR-184 (M3G): five fetch its renderer once and never draw with it
+- [ ] The rest of JSR-184, when there's a game that draws with it
 - [ ] Mascot Capsule, when there's a game to check it with
 - [ ] A recompiler, only if the slowest handheld needs one: measured, not guessed

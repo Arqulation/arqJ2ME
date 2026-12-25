@@ -3,8 +3,8 @@
 A libretro core, with its own standalone app, for Java ME (J2ME) phone games: the MIDP games of the
 2000s, for ARM and x86 handhelds.
 
-**In development.** Most games start and get to their menus or into play, with sound, saves and save states. 3D games
-don't run yet, and AMR and MMF sounds are silent.
+**In development.** Most games start and get to their menus or into play, with sound, saves and save states. Games
+that draw in 3D don't run yet.
 [docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
 
 ## Legal
