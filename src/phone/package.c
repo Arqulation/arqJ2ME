@@ -1,0 +1,148 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "phone/package.h"
+
+#include "miniz.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+enum { MOST_FILE = 64 << 20 };
+
+static uint8_t* unpack(mz_zip_archive* zip, int file, size_t* size) {
+	mz_zip_archive_file_stat about;
+	if (file < 0 || !mz_zip_reader_file_stat(zip, (mz_uint) file, &about) || about.m_uncomp_size > MOST_FILE) {
+		return NULL;
+	}
+	*size = (size_t) about.m_uncomp_size;
+	uint8_t* const data = malloc(*size + 1);
+	if (data && !mz_zip_reader_extract_to_mem(zip, (mz_uint) file, data, *size, 0)) {
+		free(data);
+		return NULL;
+	}
+	if (data) {
+		data[*size] = 0;
+	}
+	return data;
+}
+
+// The first file with the extension, -1 without one
+static int findExtension(mz_zip_archive* zip, const char* extension) {
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(zip); i++) {
+		char name[512];
+		mz_zip_reader_get_filename(zip, i, name, sizeof(name));
+		size_t const length = strlen(name), wanted = strlen(extension);
+		if (length > wanted && !strcasecmp(name + length - wanted, extension) && strncmp(name, "__MACOSX/", 9)) {
+			return (int) i;
+		}
+	}
+	return -1;
+}
+
+// Text as strings read it: a mark of its encoding taken off the front, and the zeros a file can end with
+static char* text(uint8_t* data, size_t size) {
+	if (data && size >= 3 && !memcmp(data, "\xEF\xBB\xBF", 3)) {
+		memmove(data, data + 3, size - 2);
+	}
+	return (char*) data;
+}
+
+bool packageOpen(struct Package* package, const uint8_t* data, size_t size, const char** error) {
+	memset(package, 0, sizeof(*package));
+	mz_zip_archive zip = { 0 };
+	if (!mz_zip_reader_init_mem(&zip, data, size, 0)) {
+		*error = "this isn't a .jar or a .zip";
+		return false;
+	}
+	int const inner = findExtension(&zip, ".jar");
+	int const manifest = mz_zip_reader_locate_file(&zip, "META-INF/MANIFEST.MF", NULL, 0);
+	size_t length = 0;
+	if (manifest >= 0 || inner < 0) {
+		// The .jar itself. (Phones took one without a manifest when it came with a .jad.)
+		if (manifest >= 0 || findExtension(&zip, ".class") >= 0) {
+			package->jar = malloc(size);
+			package->jarSize = size;
+			if (package->jar) {
+				memcpy(package->jar, data, size);
+			}
+		}
+		package->manifest = text(unpack(&zip, manifest, &length), length);
+		*error = "there's no .jar in it";
+	} else {
+		package->jar = unpack(&zip, inner, &package->jarSize);
+		package->descriptor = text(unpack(&zip, findExtension(&zip, ".jad"), &length), length);
+		*error = "its .jar can't be read";
+		mz_zip_archive jar = { 0 };
+		if (package->jar && mz_zip_reader_init_mem(&jar, package->jar, package->jarSize, 0)) {
+			package->manifest = text(unpack(&jar, mz_zip_reader_locate_file(&jar, "META-INF/MANIFEST.MF", NULL, 0), &length), length);
+			mz_zip_reader_end(&jar);
+		}
+	}
+	mz_zip_reader_end(&zip);
+	if (!package->jar) {
+		packageClose(package);
+		return false;
+	}
+	return true;
+}
+
+void packageDescribe(struct Package* package, const uint8_t* jad, size_t size) {
+	uint8_t* const copy = malloc(size + 1);
+	if (copy) {
+		memcpy(copy, jad, size);
+		copy[size] = 0;
+		free(package->descriptor);
+		package->descriptor = text(copy, size);
+	}
+}
+
+void packageClose(struct Package* package) {
+	free(package->jar);
+	free(package->descriptor);
+	free(package->manifest);
+	memset(package, 0, sizeof(*package));
+}
+
+// "Name: value" on a line of its own. A line that starts with a space carries on the one before.
+static bool find(const char* text, const char* name, char* room, size_t size) {
+	size_t const length = strlen(name);
+	for (const char* line = text; line && *line;) {
+		size_t const end = strcspn(line, "\r\n");
+		const char* next = line + end;
+		next += next[0] == '\r' && next[1] == '\n' ? 2 : *next ? 1 : 0;
+		const char* colon = line + length;
+		if (end > length && !strncasecmp(line, name, length)) {
+			colon += strspn(colon, " \t");
+			if (*colon == ':') {
+				size_t at = 0;
+				const char* from = colon + 1;
+				from += strspn(from, " \t");
+				for (;;) {
+					for (; *from && *from != '\r' && *from != '\n'; from++) {
+						if (at + 1 < size) {
+							room[at++] = *from;
+						}
+					}
+					from += from[0] == '\r' && from[1] == '\n' ? 2 : *from ? 1 : 0;
+					if (*from != ' ') {
+						break;
+					}
+					from++;
+				}
+				while (at && (room[at - 1] == ' ' || room[at - 1] == '\t')) {
+					at--;
+				}
+				room[at] = 0;
+				return true;
+			}
+		}
+		line = next;
+	}
+	return false;
+}
+
+bool packageAttribute(const struct Package* package, const char* name, char* room, size_t size) {
+	return find(package->descriptor, name, room, size) || find(package->manifest, name, room, size);
+}

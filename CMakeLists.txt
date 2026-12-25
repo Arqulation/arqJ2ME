@@ -31,7 +31,7 @@ add_subdirectory(arqulators)
 
 # The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
 add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
-	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c)
+	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c src/phone/package.c)
 target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
 target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC m)
 # (Java's arithmetic is the same on every host: no fused multiply-add, no x87)

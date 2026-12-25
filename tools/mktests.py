@@ -32,6 +32,8 @@ def main():
             with open(os.path.join(classes, made + ".class"), "wb") as f:
                 f.write(data)
         with zipfile.ZipFile(os.path.join(TESTS, "tests.jar"), "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)), "Manifest-Version: 1.0\r\nMain-Class: Speed\r\n",
+                       zipfile.ZIP_DEFLATED)
             for name in sorted(os.listdir(classes)):
                 with open(os.path.join(classes, name), "rb") as f:
                     z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), f.read(), zipfile.ZIP_DEFLATED)
