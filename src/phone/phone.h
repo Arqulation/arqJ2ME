@@ -81,6 +81,14 @@ struct PhoneConfig {
 };
 
 struct Fonts;
+
+// Where a game draws: for finding out the size of the screen it was made for
+enum { DRAWN_BOXES = 64 };
+struct Drawn {
+	int x0, y0, x1, y1;                 // since the last time it was shown
+	struct { int x0, y0, x1, y1, count; } boxes[DRAWN_BOXES];
+};
+
 struct Phone {
 	struct Vm* vm;
 	struct PhoneState* state;
@@ -88,6 +96,7 @@ struct Phone {
 	struct Fonts* fonts;
 	int width, height, layout;
 	int16_t audio[FRAME_SAMPLES][2];   // the last frame's
+	struct Drawn* drawn;               // NULL when nobody wants to know
 	// Where the fields of the library's classes that C reads are
 	struct { uint32_t pixels, width, height, x0, y0, x1, y1, tx, ty, color, dotted; } graphics;
 };
@@ -117,6 +126,7 @@ struct Surface {
 	int64_t tx, ty;
 	uint32_t color;
 	bool dotted;
+	struct Drawn* drawn;        // it's as big as the screen, and somebody wants to know
 };
 bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s);
 // w by h dots from sx, sy in a picture stride wide, turned as Sprite's TRANS_ has it, to x, y

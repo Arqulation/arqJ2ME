@@ -41,6 +41,7 @@ bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s) {
 	s->ty = FIELD(ty);
 	s->color = (uint32_t) FIELD(color);
 	s->dotted = FIELD(dotted);
+	s->drawn = p->drawn && width == p->width && height == p->height ? p->drawn : NULL;
 	#undef FIELD
 	return s->x0 < s->x1 && s->y0 < s->y1;
 }
@@ -68,11 +69,33 @@ static inline uint32_t blend(uint32_t d, uint32_t s) {
 	#undef PART
 }
 
+static void note(struct Drawn* d, int64_t x0, int64_t y0, int64_t x1, int64_t y1) {
+	bool const none = d->x0 >= d->x1;
+	d->x0 = none || x0 < d->x0 ? (int) x0 : d->x0;
+	d->y0 = none || y0 < d->y0 ? (int) y0 : d->y0;
+	d->x1 = none || x1 > d->x1 ? (int) x1 : d->x1;
+	d->y1 = none || y1 > d->y1 ? (int) y1 : d->y1;
+}
+
+static void shown(struct Drawn* d) {
+	for (int i = 0; i < DRAWN_BOXES && d->x0 < d->x1; i++) {
+		if (!d->boxes[i].count || (d->boxes[i].x0 == d->x0 && d->boxes[i].y0 == d->y0 && d->boxes[i].x1 == d->x1 && d->boxes[i].y1 == d->y1)) {
+			d->boxes[i].x0 = d->x0, d->boxes[i].y0 = d->y0, d->boxes[i].x1 = d->x1, d->boxes[i].y1 = d->y1;
+			d->boxes[i].count++;
+			break;
+		}
+	}
+	d->x0 = d->x1 = 0;
+}
+
 void drawSpan(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint32_t color) {
 	from = most(from, s->x0);
 	to = least(to, s->x1);
 	if (y < s->y0 || y >= s->y1 || from >= to) {
 		return;
+	}
+	if (s->drawn) {
+		note(s->drawn, from, y, to, y + 1);
 	}
 	uint32_t* const row = s->pixels + y * s->width;
 	if (color >> 24 == 255) {
@@ -337,6 +360,9 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 	int64_t const across = t->ux + t->vx * stride, down = t->uy + t->vy * stride;
 	int64_t const i0 = most(0, s->x0 - x), i1 = least(dw, s->x1 - x), j0 = most(0, s->y0 - y), j1 = least(dh, s->y1 - y);
 	from += (sy + (t->v0 ? h - 1 : 0)) * stride + sx + (t->u0 ? w - 1 : 0);
+	if (s->drawn && j0 < j1 && i0 < i1) {
+		note(s->drawn, x + i0, y + j0, x + i1, y + j1);
+	}
 	for (int64_t j = j0; j < j1 && i0 < i1; j++) {
 		uint32_t* const to = s->pixels + (y + j) * s->width + x;
 		const uint32_t* const row = from + j * down;
@@ -389,6 +415,9 @@ NATIVE(drawRgb) {
 		int64_t const x = args[4] + s.tx, y = args[5] + s.ty;
 		payDrawing(vm, clipped(&s, w, h));
 		int64_t const i0 = most(0, s.x0 - x), i1 = least(w, s.x1 - x);
+		if (s.drawn && i0 < i1 && y < s.y1 && y + h > s.y0) {
+			note(s.drawn, x + i0, most(y, s.y0), x + i1, least(y + h, s.y1));
+		}
 		for (int64_t j = most(0, s.y0 - y), end = least(h, s.y1 - y); j < end && i0 < i1; j++) {
 			uint32_t* const to = s.pixels + (y + j) * s.width + x;
 			const uint32_t* const row = from + offset + j * scan;
@@ -526,6 +555,9 @@ NATIVE(flush) {
 		memcpy(p->screen + (y + j) * p->width + x, from + (sy + j) * width + sx, (size_t) w * sizeof(*from));
 	}
 	payDrawing(vm, most(w, 0) * most(h, 0));
+	if (phoneOf(vm)->drawn) {
+		shown(phoneOf(vm)->drawn);
+	}
 	return NATIVE_OK;
 }
 

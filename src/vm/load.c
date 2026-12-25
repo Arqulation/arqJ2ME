@@ -883,7 +883,7 @@ bool loadProgram(struct Vm* vm, const struct VmConfig* config) {
 			vm->methods[method++] = m;
 			if (m->flags & ACC_NATIVE) {
 				m->native = c->library ? findNative(vm, m) : NULL;
-				if (c->library && !m->native) {
+				if (c->library && !m->native && vm->natives[2]) {   // (without a phone, its own have none)
 					vmLog(vm, "the class library's %s.%s%s has no code", c->name, m->name, m->desc);
 				}
 			}

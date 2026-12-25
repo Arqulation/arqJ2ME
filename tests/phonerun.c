@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
 	const char* stores = NULL;
 	int frames = 600, budget = 400000, wrong = 0;
 	bool states = false, timed = false, sum = false;
+	struct Drawn* drawn = NULL;
 	for (int i = 2; i < argc; i++) {
 		const char* const value = i + 1 < argc ? argv[i + 1] : "";
 		switch (argv[i][0] == '-' ? argv[i][1] : 0) {
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
 		case 'r': states = true; break;
 		case 't': timed = true; break;
 		case 'c': sum = true; break;
+		case 'm': drawn = calloc(1, sizeof(*drawn)); break;
 		case 'q': quiet = true; break;
 		default: fprintf(stderr, "phonerun: %s?\n", argv[i]); return 2;
 		}
@@ -144,6 +146,7 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "phonerun: %s\n", error);
 		return 1;
 	}
+	phone->drawn = drawn;
 	if (stores) {
 		size_t length = 0;
 		uint8_t* const saved = readFile(stores, &length);
@@ -159,13 +162,14 @@ int main(int argc, char** argv) {
 	struct timespec from, to;
 	clock_gettime(CLOCK_MONOTONIC, &from);
 	int frame = 0;
+	uint64_t heard = 0;
 	for (; frame < frames && !phone->vm->s->exited; frame++) {
 		struct PhoneInput const in = inputAt(keys, frame);
 		if (states && frame % 16 == 15) {
 			vmSave(phone->vm, before);
 			phoneFrame(phone, &in, budget);
 			vmSave(phone->vm, after);
-			uint64_t const first = checksum(after, stateSize);
+			uint64_t const first = checksum(after, stateSize) ^ checksum((const uint8_t*) phone->audio, sizeof(phone->audio));
 			if (!phoneLoad(phone, before, stateSize)) {
 				printf("frame %d: its state doesn't load\n", frame);
 				wrong++;
@@ -173,13 +177,14 @@ int main(int argc, char** argv) {
 			}
 			phoneFrame(phone, &in, budget);
 			vmSave(phone->vm, after);
-			if (checksum(after, stateSize) != first) {
+			if ((checksum(after, stateSize) ^ checksum((const uint8_t*) phone->audio, sizeof(phone->audio))) != first) {
 				printf("frame %d: not the same again\n", frame);
 				wrong++;
 			}
 		} else {
 			phoneFrame(phone, &in, budget);
 		}
+		heard = heard * 31 + checksum((const uint8_t*) phone->audio, sizeof(phone->audio));
 		if (dumped(dumps, frame)) {
 			picture(phone, prefix, frame);
 		}
@@ -192,9 +197,13 @@ int main(int argc, char** argv) {
 		double const took = (double) (to.tv_sec - from.tv_sec) + (double) (to.tv_nsec - from.tv_nsec) / 1e9;
 		printf("%d frames, %.3f s, %.0f a second\n", frame, took, frame / took);
 	}
+	for (int i = 0; drawn && i < DRAWN_BOXES && drawn->boxes[i].count; i++) {
+		printf("drawn %d,%d %d,%d %d times\n", drawn->boxes[i].x0, drawn->boxes[i].y0, drawn->boxes[i].x1, drawn->boxes[i].y1, drawn->boxes[i].count);
+	}
+	free(drawn);
 	if (sum) {
 		vmSave(phone->vm, after);
-		printf("state %016llx\n", (unsigned long long) checksum(after, stateSize));
+		printf("state %016llx sound %016llx\n", (unsigned long long) checksum(after, stateSize), (unsigned long long) heard);
 	}
 	if (stores) {
 		FILE* const f = fopen(stores, "wb");
