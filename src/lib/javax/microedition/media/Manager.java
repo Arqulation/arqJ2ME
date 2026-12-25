@@ -28,7 +28,7 @@ public final class Manager {
         if (protocol != null && protocol.equals("device")) {
             return new String[] { "audio/x-tone-seq" };
         }
-        return new String[] { "audio/midi", "audio/mid", "audio/x-midi", "audio/sp-midi", "audio/x-tone-seq", "audio/x-wav", "audio/wav" };
+        return new String[] { "audio/midi", "audio/mid", "audio/x-midi", "audio/sp-midi", "audio/x-tone-seq", "audio/x-wav", "audio/wav", "audio/amr" };
     }
 
     public static String[] getSupportedProtocols(String type) {

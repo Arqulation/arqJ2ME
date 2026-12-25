@@ -38,7 +38,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc
 # The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
 add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
 	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c src/phone/package.c src/phone/phone.c src/phone/graphics.c
-	src/phone/fonts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/store.c src/phone/sound.c src/phone/tunes.c src/phone/nokia.c
+	src/phone/fonts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/store.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/nokia.c
 	${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc)
 target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1 arqulators/app ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC m)
@@ -69,6 +69,8 @@ target_link_libraries(phonerun arq_j2me)
 add_executable(vmfuzz EXCLUDE_FROM_ALL tests/vmfuzz.c)
 target_include_directories(vmfuzz PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
 target_link_libraries(vmfuzz arq_j2me miniz)
+add_executable(amrcheck EXCLUDE_FROM_ALL tests/amrcheck.c)
+target_link_libraries(amrcheck arq_j2me)
 add_executable(mediafuzz EXCLUDE_FROM_ALL tests/mediafuzz.c)
 target_include_directories(mediafuzz PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
 target_link_libraries(mediafuzz arq_j2me miniz)

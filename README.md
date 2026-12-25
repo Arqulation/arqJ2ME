@@ -27,3 +27,7 @@ done. `tools/mktests.py` does the same for the test programs, and `tests/check.s
 
 GPL-2.0-or-later: see [LICENSE](LICENSE). The phone's text is drawn with Inter, under the SIL Open Font
 License 1.1 (`arqulators/LICENSES/OFL-1.1.txt`).
+
+The AMR decoder's trained tables (`src/phone/amr-tables.inc`) are from opencore-amr, under the Apache License 2.0
+(`LICENSES/Apache-2.0-opencore-amr.txt`); the decoder is arqJ2ME's own. That license goes with version 3 of the GPL
+and not with version 2, so a built core or app, which has the tables in it, is under GPL-3.0-or-later.

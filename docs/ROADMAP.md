@@ -35,7 +35,8 @@ In the order games need them, from what a set of 313 calls:
 - [x] Record stores, kept as the game's save
 - [x] Commands, forms, lists, text boxes, alerts and tickers
 - [x] Sound: tones and tone sequences, MIDI, WAV
-- [ ] Sound: AMR speech and MMF, which are silent so far
+- [x] Sound: AMR speech
+- [ ] Sound: MMF, which is silent so far
 - [x] GameCanvas, sprites, tiled layers
 - [x] Connections and messages that fail at once and cleanly
 - [x] Every one of the 313 games but two 3D ones gets to its first screens or further; games replay from save
