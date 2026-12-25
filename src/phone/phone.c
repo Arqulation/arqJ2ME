@@ -130,7 +130,7 @@ NATIVE(phoneAttribute) {
 		args[0] = (int32_t) newStringUtf(vm, value);
 		return args[0] ? NATIVE_OK : NATIVE_THROW;
 	}
-	if (!phoneOf(vm)->package->descriptor && phoneOf(vm)->missed < 8) {
+	if (!phoneOf(vm)->package->descriptor && phoneOf(vm)->missed < 8 && strncmp(name, "MIDlet-", 7)) {
 		// Some games can't go on without one that only their .jad had
 		phoneOf(vm)->missed++;
 		vmLog(vm, "the game asked for its attribute %s, which its .jar doesn't have: it may need its .jad", name);
