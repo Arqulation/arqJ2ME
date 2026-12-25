@@ -144,9 +144,6 @@ void retro_set_environment(retro_environment_t cb) {
 	environ_cb = cb;
 	bool noGame = false;
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &noGame);
-	// (A .zip as it is: its .jad would be lost if the frontend took the .jar out)
-	static const struct retro_system_content_info_override whole[] = { { "jar|jad|zip", false, false }, { NULL, false, false } };
-	cb(RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE, (void*) whole);
 	arqVfsSetup(cb);
 	optionsGive(cb, &options);
 	struct retro_log_callback log;
@@ -168,7 +165,9 @@ void retro_get_system_info(struct retro_system_info* info) {
 	info->library_name = "arqJ2ME";
 	info->library_version = "0.1";
 	info->valid_extensions = "jar|jad|zip";
-	info->need_fullpath = false;
+	// (A .zip as it is: its .jad would be lost if the frontend took the .jar out. And by its path, since RetroArch
+	// can't read a .zip that it may not look into)
+	info->need_fullpath = true;
 	info->block_extract = true;
 }
 

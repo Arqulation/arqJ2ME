@@ -447,6 +447,16 @@ int main(int argc, char** argv) {
 		fclose(f);
 	}
 	struct retro_game_info game = { argv[2], data, size, NULL };
+	// As a frontend does: a core that wants a path gets no data
+	void (*const systemInfo)(struct retro_system_info*) = (void (*)(struct retro_system_info*)) dlsym(core, "retro_get_system_info");
+	struct retro_system_info about = { 0 };
+	if (systemInfo) {
+		systemInfo(&about);
+	}
+	if (about.need_fullpath) {
+		game.data = NULL;
+		game.size = 0;
+	}
 	if (!p_retro_load_game(noGame ? NULL : &game)) {
 		printf("LOAD FAILED\n");
 		return 3;
