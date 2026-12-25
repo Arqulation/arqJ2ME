@@ -37,7 +37,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
 - [x] Sound as from a phone's own small speaker, as an option
-- [x] Sound: Yamaha's MMF, two of its three kinds of tune and its 4-bit recordings (with our instruments, not the file's)
+- [x] Sound: Yamaha's MMF, two of its three kinds of tune with the FM voices they bring along, and its 4-bit recordings
 - [x] GameCanvas, sprites, tiled layers
 - [x] Connections and messages that fail at once and cleanly
 - [x] Every one of the 313 games gets to its first screens or further; games replay from save

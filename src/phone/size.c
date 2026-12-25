@@ -106,6 +106,15 @@ static int placed(const struct Drawn* d, bool fits) {
 			}
 		}
 	}
+	// (Or one drawn over and over in the corner, and short of its last row)
+	for (int i = 0; i < DRAWN_PICTURES && !fits; i++) {
+		const struct Placed* const p = &d->pictures[i];
+		for (int k = 0; p->count > 4 && !p->x && !p->y && k < SIZES; k++) {
+			if (p->width == sizes[k].width && p->height == sizes[k].height - 1) {
+				return k;
+			}
+		}
+	}
 	return -1;
 }
 

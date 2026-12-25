@@ -29,6 +29,14 @@ static void put(struct Writer* w, uint64_t time, int status, int a, int b) {
 	w->events[w->count++] = (struct SoundEvent) { time < 0xFFFFFFFF ? (uint32_t) time : 0xFFFFFFFF, (uint8_t) status, (uint8_t) a, (uint8_t) b, 0 };
 }
 
+static void putNote(struct Writer* w, uint64_t time, int channel, int key, int loud, int voice) {
+	size_t const before = w->count;
+	put(w, time, 0x90 | channel, key, loud);
+	if (w->count > before) {
+		w->events[before].voice = (uint8_t) voice;
+	}
+}
+
 static bool finish(struct Writer* w, uint64_t end, struct Tune* tune) {
 	if (w->count == w->room) {
 		w->count -= w->count > 0;   // (room for the end)
@@ -430,10 +438,97 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 }
 
 // --- Yamaha's SMAF (.mmf): its tunes of two kinds, and its recordings. Worked out from files: how the bytes are laid out by
-// reading them, the lowest octave (36) from where it puts timpani and trombones. The voices a file brings along aren't
-// read: its tunes play with the instruments their numbers name.
+// reading them, the lowest octave (36) from where it puts timpani and trombones. The voices a file brings along are messages
+// for the chip, before the notes; those that play a recording out of the chip's own memory aren't there to be played, and
+// the instrument of that number is.
 
-struct Part { int channel, volume, expression, shift, program; bool rhythm; };
+struct Part { int channel, volume, expression, shift, program, bank; bool rhythm; };
+
+struct Voices { int count; struct { int bank, program, key; uint8_t data[FM_BYTES]; } of[MOST_FM]; };
+
+// The number of the voice for a bank and program (and key, of drums), from 1; 0 when the file has none
+static int smafVoice(const struct Voices* v, int bank, int program, int key) {
+	for (int i = v->count - 1; i >= 0; i--) {
+		if (v->of[i].bank == bank && v->of[i].program == program && v->of[i].key == key) {
+			return i + 1;
+		}
+	}
+	return 0;
+}
+
+// A message for the chip: a voice, of the first chip's kind (five bytes a wave) or the later ones' (seven, sent with their
+// top bits in a byte before)
+static void smafMessage(struct Voices* v, const uint8_t* m, size_t length) {
+	if (v->count >= MOST_FM) {
+		return;
+	}
+	uint8_t* const out = v->of[v->count].data;
+	int bank, program, key = 0;
+	memset(out, 0, FM_BYTES);
+	if (length >= 18 && m[0] == 0x43 && m[1] == 3) {
+		bank = m[3];
+		program = m[4];
+		out[0] = m[6] & 3;
+		out[1] = (uint8_t) ((m[5] & 0xC0) | (m[5] & 7));
+		int const waves = (out[1] & 7) > 1 && length >= 28 ? 4 : 2;
+		out[1] = (uint8_t) (waves == 2 ? out[1] & 0xC1 : out[1]);
+		for (int i = 0; i < waves; i++) {
+			const uint8_t* const from = m + 7 + 5 * i;
+			uint8_t* const to = out + 2 + 7 * i;
+			to[0] = (uint8_t) ((from[0] & 4 ? 0 : from[1] & 0xF0) | (from[0] & 3));   // (it stays, or goes on falling)
+			memcpy(to + 1, from + 1, 3);
+			to[4] = (uint8_t) ((from[4] & 0x30) << 1 | (from[4] & 8) << 1 | (from[4] & 0xC0) >> 5 | (from[0] >> 3 & 1));
+			to[5] = from[0] & 0xF0;
+			to[6] = (uint8_t) ((from[4] & 7) << 3 | (i ? 0 : m[5] >> 3 & 7));
+		}
+	} else if (length >= 11 && m[0] == 0x43 && m[1] == 0x79 && m[2] == 6 && m[3] == 0x7F && m[4] == 1 && !m[9]) {
+		bank = m[5] << 8 | m[6];
+		program = m[7];
+		key = m[5] == 0x7D ? m[8] : 0;
+		uint8_t raw[FM_BYTES] = { 0 };
+		size_t made = 0;
+		for (size_t i = 10; i < length && made < 31; i++) {
+			if ((i - 10) & 7) {
+				raw[made++] = (uint8_t) ((m[i] & 127) | (m[i - ((i - 10) & 7)] << ((i - 10) & 7) & 128));
+			}
+		}
+		if (made < 17) {
+			return;
+		}
+		memcpy(out, raw + 1, 30);   // (the first is a drum's key again)
+		if (made < 31 && (out[1] & 7) > 1) {
+			return;
+		}
+	} else {
+		return;
+	}
+	v->of[v->count].bank = bank;
+	v->of[v->count].program = program;
+	v->of[v->count++].key = key;
+}
+
+// The messages a track has before its notes
+static void smafSetUp(struct Voices* v, const uint8_t* at, const uint8_t* end) {
+	while (end - at > 2) {
+		at += *at == 0xFF;   // (as the first kind of tune has them)
+		if (*at++ != 0xF0) {
+			break;
+		}
+		size_t length = 0;
+		for (int i = 0; i < 4 && at < end; i++) {
+			length = length << 7 | (*at & 127);
+			if (*at++ < 128) {
+				break;
+			}
+		}
+		if (length > (size_t) (end - at)) {
+			break;
+		}
+		smafMessage(v, at, length);
+		at += length;
+	}
+}
+
 
 static uint32_t smafTime(struct Track* t) {   // one byte or two
 	uint32_t const v = t->at < t->end ? *t->at++ : 0;
@@ -476,7 +571,7 @@ static bool sortEvents(struct SoundEvent* events, size_t count) {   // by time, 
 	return true;
 }
 
-static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, int* channels, uint64_t* end) {
+static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, const struct Voices* voices, int* channels, uint64_t* end) {
 	struct Part parts[4];
 	uint64_t const step = (uint64_t) smafTicks(head[2]), gate = (uint64_t) smafTicks(head[3]);
 	for (int i = 0; i < 4; i++) {
@@ -507,10 +602,11 @@ static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, int
 		} else if (what) {
 			struct Part* const p = &parts[what >> 6];
 			uint64_t const until = (t.tick + smafTime(&t) * gate) * SOUND_CLOCK / 1000;
-			int const key = p->rhythm ? p->program : 36 + (what >> 4 & 3) * 12 + (what & 15) + p->shift * 12;
+			int const own = smafVoice(voices, p->bank, p->program, 0);
+			int const key = p->rhythm && !own ? p->program : 36 + (what >> 4 & 3) * 12 + (what & 15) + p->shift * 12;
 			int const loud = p->rhythm ? 100 * p->volume * p->expression / (127 * 127) : 100;
 			if (p->channel < 16 && key >= 0 && key < 128 && loud) {
-				put(w, now, 0x90 | p->channel, key, loud);
+				putNote(w, now, p->channel, key, loud, own);
 				put(w, until, 0x80 | p->channel, key, 0);
 			}
 			*end = until > *end ? until : *end;
@@ -530,6 +626,7 @@ static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, int
 				p->shift = (value & 127) > 4 ? 0 : value & 128 ? -(value & 127) : value;
 				continue;
 			}
+			p->bank = kind == 1 ? value : p->bank;
 			value &= 127;
 			if (kind == 0) {
 				p->program = value;
@@ -564,9 +661,9 @@ static uint32_t smafLong(struct Track* t) {
 	return v;
 }
 
-static void smafMobileTrack(struct Writer* w, const uint8_t* head, struct Track t, uint64_t* end) {
+static void smafMobileTrack(struct Writer* w, const uint8_t* head, struct Track t, const struct Voices* voices, uint64_t* end) {
 	uint64_t const step = (uint64_t) smafTicks(head[2]), gate = (uint64_t) smafTicks(head[3]);
-	int loudness[16];
+	int loudness[16], bank[16] = { 0 }, program[16] = { 0 };
 	bool rhythm[16];
 	for (int i = 0; i < 16; i++) {
 		loudness[i] = 64;
@@ -600,16 +697,22 @@ static void smafMobileTrack(struct Writer* w, const uint8_t* head, struct Track 
 			loudness[part] = kind == 9 ? b : loudness[part];
 			uint64_t const until = (t.tick + smafLong(&t) * gate) * SOUND_CLOCK / 1000;
 			if (loudness[part]) {
-				put(w, now, 0x90 | channel, a, loudness[part]);
+				putNote(w, now, channel, a, loudness[part], smafVoice(voices, bank[part], program[part], bank[part] >> 8 == 0x7D ? a : 0));
 				put(w, until, 0x80 | channel, a, 0);
 			}
 			*end = until > *end ? until : *end;
+		} else if (kind == 11 && a == 32) {
+			bank[part] = (bank[part] & 0x7F00) | b;
 		} else if (kind == 11 && !a) {
+			bank[part] = (bank[part] & 127) | b << 8;
 			rhythm[part] = b == 125 || (part == 9 && b != 124);
-		} else if (kind == 11 && a != 32) {
+		} else if (kind == 11) {
 			put(w, now, 0xB0 | channel, a, b);
-		} else if (kind == 12 && !rhythm[part]) {
-			put(w, now, 0xC0 | channel, a, 0);
+		} else if (kind == 12) {
+			program[part] = a;
+			if (!rhythm[part]) {
+				put(w, now, 0xC0 | channel, a, 0);
+			}
 		} else if (kind == 14) {
 			put(w, now, 0xE0 | channel, a, b);
 		}
@@ -645,12 +748,42 @@ static bool smafRecording(const uint8_t* at, const uint8_t* end, struct Tune* tu
 	return true;
 }
 
+// Puts the voices after the tune's end
+static bool withVoices(struct Tune* tune, const struct Voices* v) {
+	size_t const all = tune->size + (size_t) v->count * FM_BYTES + sizeof(struct SoundEvent);
+	uint8_t* const more = realloc(tune->data, all);
+	if (!more) {
+		free(tune->data);
+		return false;
+	}
+	for (int i = 0; i < v->count; i++) {
+		memcpy(more + tune->size + (size_t) i * FM_BYTES, v->of[i].data, FM_BYTES);
+	}
+	struct SoundEvent const last = { .time = (uint32_t) v->count, .status = TUNE_VOICES };
+	memcpy(more + all - sizeof(last), &last, sizeof(last));
+	tune->data = more;
+	tune->size = all;
+	return true;
+}
+
 static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 	const uint8_t* const all = data + size;
+	struct Voices* const voices = calloc(1, sizeof(*voices));
+	if (!voices) {
+		return false;
+	}
 	struct Writer w = { 0 };
 	uint64_t end = 0;
 	int channels = 0;
 	size_t length = 0;
+	for (const uint8_t* at = data + 8; (at = smafChunk(at, all, "MTR", &length)); at += length) {
+		size_t const head = length && at[0] == 2 ? 20 : 6;
+		size_t messages = 0;
+		const uint8_t* const setup = length < head ? NULL : smafChunk(at + head, at + length, "Mtsu", &messages);
+		if (setup) {
+			smafSetUp(voices, setup, setup + messages);
+		}
+	}
 	for (const uint8_t* at = data + 8; (at = smafChunk(at, all, "MTR", &length)); at += length) {
 		size_t notes = 0;
 		size_t const head = length && at[0] == 2 ? 20 : 6;   // (its packed kind, 1, isn't read)
@@ -661,19 +794,23 @@ static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 		if (sequence) {
 			struct Track const track = { sequence, sequence + notes, 0, 0 };
 			if (at[0]) {
-				smafMobileTrack(&w, at, track, &end);
+				smafMobileTrack(&w, at, track, voices, &end);
 			} else {
-				smafTrack(&w, at, track, &channels, &end);
+				smafTrack(&w, at, track, voices, &channels, &end);
 			}
 		}
 	}
 	if (w.count) {
-		if (!sortEvents(w.events, w.count)) {
+		bool made = false;
+		if (sortEvents(w.events, w.count)) {
+			made = finish(&w, end, tune) && (!voices->count || withVoices(tune, voices));
+		} else {
 			free(w.events);
-			return false;
 		}
-		return finish(&w, end, tune);
+		free(voices);
+		return made;
 	}
+	free(voices);
 	free(w.events);
 	const uint8_t* const recording = smafChunk(data + 8, all, "ATR", &length);
 	return recording && length >= 6 && smafRecording(recording, recording + length, tune);

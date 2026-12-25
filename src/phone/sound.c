@@ -93,6 +93,7 @@ static const uint8_t drums[47] = {   // from 35
 };
 
 static int16_t sine[1025];
+static uint16_t gains[513];     // of 65536, for each 0.1875 dB quieter
 
 // Between a recording's samples: WIDE of them, weighed for each 256th of the way, so nothing is heard above what was recorded
 enum { WIDE = 16, SHIFTS = 256 };
@@ -140,6 +141,11 @@ void soundTables(void) {
 	for (int i = 0; i < 9; i++) {
 		steps[i] = steps[i + 12] / 2;
 	}
+	double g = 65535;
+	for (int i = 0; i < 513; i++) {
+		gains[i] = (uint16_t) g;
+		g *= 0.978644590807736;
+	}
 	double p = 65536;
 	for (int i = 0; i < 257; i++) {
 		parts[i] = (uint32_t) p;
@@ -171,6 +177,124 @@ static void step(int32_t* level, int32_t rising, int attack, int decay, int sust
 	*level = *level < 0 ? 0 : *level > FULL ? FULL : *level;
 }
 
+// --- The voices tunes bring along: two or four waves that bend each other, as in Yamaha's chips. Times and depths are those
+// Yamaha gives for its chips of this kind; the detuning of a few cents is left out.
+enum { SILENT = 96 << 20 };
+
+static int32_t loudness(int32_t quiet) {
+	return quiet >= SILENT ? 0 : quiet <= 0 ? 65535 : gains[quiet / (3 << 16)];
+}
+
+// One of the 32 waves: sines, sines cut flat, triangles and saws; whole, halved, folded, and so on
+static int32_t shaped(int kind, uint32_t phase) {
+	int const cut = kind & 7;
+	uint32_t const half = phase >> 31, quarter = phase >> 30 & 1;
+	if (cut == 6) {
+		return half ? -32767 : 32767;
+	}
+	if (cut == 7) {
+		// (A saw that falls as a logarithm: half as loud each sixteenth of the way)
+		return kind > 7 ? 0 : half ? -loudness((int32_t) (~phase >> 21) * (3 << 16) / 2) / 2 : loudness((int32_t) (phase >> 21) * (3 << 16) / 2) / 2;
+	}
+	if (cut == 4 || cut == 5) {
+		if (half) {
+			return 0;
+		}
+		phase <<= 1;
+	}
+	int32_t y;
+	switch (kind >> 3) {
+	case 0: y = wave(phase); break;
+	case 1: y = wave(phase) * 2; y = y > 32767 ? 32767 : y < -32767 ? -32767 : y; break;
+	case 2: y = (int32_t) ((phase + (1u << 30)) >> 15); y = y > 65535 ? 98303 - y : y - 32768; break;
+	default: y = (int32_t) phase >> 16; break;
+	}
+	return cut == 1 ? (half ? 0 : y) : cut == 2 || cut == 5 ? (y < 0 ? -y : y) : cut == 3 ? (quarter ? 0 : y < 0 ? -y : y) : y;
+}
+
+// A block of a wave's rise and fall: how far below full it is
+static void swell(const uint8_t* w, struct Voice* v, int i, int note) {
+	int const scale = note < 15 ? 0 : (note - 15) / 6, more = w[0] & 1 ? scale : scale >> 2;
+	int32_t* const quiet = &v->quiet[i];
+	int const level = w[2] & 15;
+	int32_t const to = level == 15 ? 93 << 20 : level * (3 << 20);
+	int rate;
+	if (v->stage == RELEASED && !(w[0] & 8)) {
+		rate = w[1] >> 4;
+	} else if (!v->falling[i]) {
+		rate = w[2] >> 4;
+		if (rate) {
+			int const r = 4 * rate + more;
+			int64_t const by = r >= 60 ? 65536 : 20 * (int64_t) ((4 + (r & 3)) << (r >> 2));
+			*quiet = by >= 65536 ? 0 : (int32_t) (*quiet - (*quiet * by >> 16));
+			if (*quiet < 3 << 16) {
+				*quiet = 0;
+				v->falling[i] = 1;
+			}
+		}
+		return;
+	} else {
+		rate = *quiet < to ? w[1] & 15 : w[0] >> 4;
+	}
+	if (rate) {
+		int const r = 4 * rate + more > 63 ? 63 : 4 * rate + more;
+		int64_t const next = *quiet + 356 * (int64_t) ((4 + (r & 3)) << (r >> 2));
+		bool const stops = v->stage != RELEASED && *quiet < to && next > to;
+		*quiet = stops ? to : next > SILENT ? SILENT : (int32_t) next;
+	}
+}
+
+// A block of the voice, or false when it's silent for good
+static bool playOwn(struct Voice* v, const uint8_t* d, int32_t pitch, int32_t out[BLOCK]) {
+	// Which waves are heard, and which bend the second, the third and the fourth, by the voice's arrangement
+	static const uint8_t heard[8] = { 2, 3, 15, 8, 8, 10, 9, 13 };
+	static const uint8_t bends[8][3] = { { 1, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 2, 5 }, { 1, 2, 4 }, { 1, 0, 4 }, { 0, 2, 4 }, { 0, 2, 0 } };
+	static const uint16_t sways[4] = { 18, 40, 59, 70 };   // tenths of Hz
+	static const uint8_t cents[4] = { 9, 17, 35, 69 };     // (256ths of a semitone)
+	static const int32_t dips[4] = { 1363149, 2936013, 6081741, 12373197 };
+	int const kind = d[1] & 7, waves = kind < 2 ? 2 : 4, note = pitch >> 8;
+	uint32_t const sway = (uint32_t) ++v->beats * (4294967295u / (SOUND_CLOCK * 10) * sways[d[1] >> 6]);
+	int32_t const swing = wave(sway), dip = (32767 + swing) >> 1;
+	int32_t from[4] = { 0 }, slope[4] = { 0 };
+	uint32_t by[4] = { 0 };
+	bool alive = false;
+	for (int i = 0; i < waves; i++) {
+		const uint8_t* const w = d + 2 + 7 * i;
+		static const int slopes[4] = { 0, 4, 2, 8 };   // (quieter by 3, 1.5 or 6 dB an octave)
+		int32_t const high = (39 + note - 69) * slopes[w[3] & 3], fixed = (w[3] >> 2) * (3 << 18) + (high > 0 ? high << 16 : 0);
+		int32_t const shake = w[4] & 16 ? (int32_t) ((int64_t) dips[w[4] >> 5 & 3] * dip >> 15) : 0;
+		int32_t const was = loudness(v->quiet[i] + fixed + shake);
+		swell(w, v, i, note);
+		from[i] = was;
+		slope[i] = (loudness(v->quiet[i] + fixed + shake) - was) / BLOCK;
+		int32_t at = pitch + (w[4] & 1 ? swing * cents[w[4] >> 1 & 3] >> 15 : 0) + 12 * 256 * (1 - (d[0] & 3));
+		at = at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at;
+		uint64_t const base = ((uint64_t) steps[at >> 8] * parts[at & 255]) >> 16;
+		by[i] = (uint32_t) (w[5] >> 4 ? base * (w[5] >> 4) : base / 2);
+		alive |= (heard[kind] >> i & 1) && (v->quiet[i] < SILENT || (!v->falling[i] && w[2] >> 4 && v->stage != RELEASED));
+	}
+	for (int n = 0; n < BLOCK; n++) {
+		int32_t y[4] = { 0 }, sum = 0;
+		for (int i = 0; i < waves; i++) {
+			const uint8_t* const w = d + 2 + 7 * i;
+			int64_t bend = 0;
+			for (int k = 0; i && k < i; k++) {
+				bend += bends[kind][i - 1] >> k & 1 ? (int64_t) y[k] * (1 << 19) : 0;
+			}
+			if (w[6] & 7) {
+				bend += (int64_t) (v->before[i][0] + v->before[i][1]) / 2 * (1 << 18) >> (7 - (w[6] & 7));
+			}
+			y[i] = (int32_t) ((int64_t) shaped(w[6] >> 3, v->turn[i] + (uint32_t) bend) * (from[i] + slope[i] * n) >> 16);
+			v->before[i][1] = v->before[i][0];
+			v->before[i][0] = y[i];
+			v->turn[i] += by[i];
+			sum += heard[kind] >> i & 1 ? y[i] : 0;
+		}
+		out[n] = sum;
+	}
+	return alive;
+}
+
 static struct Voice* freeVoice(struct PhoneState* s) {
 	struct Voice* best = &s->voices[0];
 	for (int i = 0; i < VOICES; i++) {
@@ -188,12 +312,17 @@ static struct Voice* freeVoice(struct PhoneState* s) {
 
 static uint32_t hertz(uint32_t hz) { return (uint32_t) (((uint64_t) hz << 32) / SOUND_HZ); }
 
-static void press(struct PhoneState* s, int sound, int channel, int note, int velocity, int hz) {
+static void press(struct PhoneState* s, int sound, int channel, int note, int velocity, int hz, int own) {
 	struct Voice* const v = freeVoice(s);
 	const struct Playing* const p = &s->sounds[sound];
 	*v = (struct Voice) { .sound = sound + 1, .channel = channel, .note = note, .velocity = velocity, .hz = hz, .age = s->voiceAge++, .noise = 0x1234567,
-		.patch = programs[p->channels[channel].program > TONE ? 0 : p->channels[channel].program], .rising = 3 };
-	if (channel == DRUMS && !hz) {
+		.patch = programs[p->channels[channel].program > TONE ? 0 : p->channels[channel].program], .rising = 3, .own = own };
+	for (int i = 0; i < 4; i++) {
+		v->quiet[i] = SILENT;
+	}
+	if (own) {
+		v->patch = 0;
+	} else if (channel == DRUMS && !hz) {
 		v->patch = -1 - (note >= 35 && note < 35 + (int) sizeof(drums) ? drums[note - 35] : 12);
 		v->level[0] = v->level[1] = FULL;
 		v->rising = 0;
@@ -248,7 +377,7 @@ static void happen(struct PhoneState* s, int sound, const struct SoundEvent* e, 
 		if (!b) {
 			release(s, sound, channel, a, false);
 		} else if (heard) {
-			press(s, sound, channel, a, b, 0);
+			press(s, sound, channel, a, b, 0, e->voice);
 		}
 		break;
 	case 11:
@@ -278,7 +407,7 @@ static void happen(struct PhoneState* s, int sound, const struct SoundEvent* e, 
 	case 14: c->bend = (uint16_t) (a | b << 7); break;
 	case 15:
 		if (e->status == TONE_ON && heard) {
-			press(s, sound, 0, 0, 127, e->a | e->b << 8);
+			press(s, sound, 0, 0, 127, e->a | e->b << 8, 0);
 		} else if (e->status == TONE_OFF) {
 			release(s, sound, 0, 0, true);
 		}
@@ -299,7 +428,7 @@ static void seek(const struct Vm* vm, struct PhoneState* s, int sound, uint32_t 
 	uint32_t count = 0;
 	const struct SoundEvent* const e = eventsOf(vm, p, &count);
 	resetChannels(p);
-	for (p->at = 0; p->at < count && e[p->at].time < clock; p->at++) {
+	for (p->at = 0; p->at < count && e[p->at].time < clock && e[p->at].status != TUNE_END; p->at++) {
 		happen(s, sound, &e[p->at], false);
 	}
 	p->clock = clock;
@@ -331,7 +460,17 @@ static void ended(struct Vm* vm, struct PhoneState* s, int sound) {
 	}
 }
 
-static void playVoice(struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][2]) {
+// The data of a voice the tune brought, or NULL
+static const uint8_t* ownVoice(const struct Vm* vm, const struct Playing* p, int own) {
+	uint32_t count = 0;
+	const struct SoundEvent* const e = eventsOf(vm, p, &count);
+	if (own < 1 || !count || e[count - 1].status != TUNE_VOICES || (uint32_t) own > e[count - 1].time || e[count - 1].time > (count - 1) / (FM_BYTES / sizeof(*e))) {
+		return NULL;
+	}
+	return (const uint8_t*) &e[count - 1 - (e[count - 1].time - (uint32_t) own + 1) * (FM_BYTES / sizeof(*e))];
+}
+
+static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][2]) {
 	const struct Playing* const p = &s->sounds[(v->sound - 1) & (SOUNDS - 1)];
 	const struct Channel* const c = &p->channels[v->channel & 15];
 	int32_t const loud = v->velocity * (c->volume & 127) / 127 * (c->expression & 127) / 127;
@@ -339,6 +478,20 @@ static void playVoice(struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][
 	int32_t const was = v->level[0], was2 = v->level[1];
 	int32_t const left = c->pan & 64 ? 128 - (c->pan & 127) : 64, right = c->pan & 64 ? 64 : c->pan & 127;
 	int32_t out[BLOCK];
+	if (v->own) {
+		const uint8_t* const d = ownVoice(vm, p, v->own);
+		int32_t const at = (v->note & 127) * 256 + (((int32_t) (c->bend & 16383) - 8192) * (c->range & 31) >> 5);
+		if (!d || !playOwn(v, d, at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at, out)) {
+			v->sound = 0;
+			return;
+		}
+		for (int i = 0; i < BLOCK; i++) {
+			int32_t const y = (int32_t) ((int64_t) out[i] * gain >> 7);
+			mix[i][0] += y * left >> 7;
+			mix[i][1] += y * right >> 7;
+		}
+		return;
+	}
 	if (v->patch < 0) {
 		const struct Drum* const d = &kinds[(unsigned) (-1 - v->patch) % (sizeof(kinds) / sizeof(*kinds))];
 		uint32_t const own = steps[v->note & 127] >> 1, from = d->from ? hertz(d->from) : own * 3 / 2, to = d->to ? hertz(d->to) : own;
@@ -482,7 +635,7 @@ void soundFrame(struct Phone* phone) {
 		}
 		for (int i = 0; i < VOICES; i++) {
 			if (s->voices[i].sound) {
-				playVoice(s, &s->voices[i], mix);
+				playVoice(vm, s, &s->voices[i], mix);
 			}
 		}
 		for (int i = 0; i < BLOCK && phone->speaker; i++) {
