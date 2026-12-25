@@ -172,45 +172,39 @@ static bool still(const struct PhoneConfig* config, int size) {
 // A game with a small board in the middle can have a picture to go around it, for the one screen it's as big as. A
 // game that puts everything together in a picture first, as big as any screen, isn't asked.
 static int surrounded(const struct PhoneConfig* config, int board, struct Drawn* d) {
-	static const int16_t common[][2] = { { 176, 208 }, { 176, 220 }, { 240, 320 } };
 	for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
 		if (d->pictures[i].width == WIDE && d->pictures[i].height == HIGH) {
 			return board;
 		}
 	}
-	for (int c = 0; c < 3; c++) {
-		int k = 0;
-		while (sizes[k].width != common[c][0] || sizes[k].height != common[c][1]) {
-			k++;
-		}
-		if (sizes[k].width <= sizes[board].width || sizes[k].height <= sizes[board].height) {
-			continue;
-		}
-		struct PhoneConfig trial = *config;
-		trial.width = common[c][0];
-		trial.height = common[c][1];
-		trial.startMs = 1000000000000;
-		trial.print = NULL;
-		trial.log = NULL;
-		char error[256];
-		struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
-		bool full = false;
-		memset(d, 0, sizeof(*d));
-		if (phone) {
-			phone->drawn = d;
-		}
-		for (int frame = 0; phone && frame < FRAMES && !full && !phone->vm->s->exited; frame++) {
-			phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
-			for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
-				full |= !d->pictures[i].x && !d->pictures[i].y && d->pictures[i].width == trial.width && d->pictures[i].height == trial.height;
-			}
-		}
-		phoneClose(phone);
-		if (full) {
-			return k;
+	int k = 0;
+	while (sizes[k].width != 176 || sizes[k].height != 208) {   // (by far the commonest that such games had one for)
+		k++;
+	}
+	if (sizes[k].width <= sizes[board].width || sizes[k].height <= sizes[board].height) {
+		return board;
+	}
+	struct PhoneConfig trial = *config;
+	trial.width = sizes[k].width;
+	trial.height = sizes[k].height;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	bool full = false;
+	memset(d, 0, sizeof(*d));
+	if (phone) {
+		phone->drawn = d;
+	}
+	for (int frame = 0; phone && frame < FRAMES && !full && !phone->vm->s->exited; frame++) {
+		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
+			full |= !d->pictures[i].x && !d->pictures[i].y && d->pictures[i].width == trial.width && d->pictures[i].height == trial.height;
 		}
 	}
-	return board;
+	phoneClose(phone);
+	return full ? k : board;
 }
 
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
@@ -227,7 +221,7 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	bool fits = false, middle = false;
 	if (phone && drawn) {
 		phone->drawn = drawn;
-		for (int frame = 0; frame < (middle || (best < 0 && !fits) ? MORE_FRAMES : FRAMES) && !phone->vm->s->exited; frame++) {
+		for (int frame = 0; frame < (best < 0 && !fits ? MORE_FRAMES : FRAMES) && !phone->vm->s->exited; frame++) {
 			struct PhoneInput const in = { .keys = trialKeys(frame) };
 			phoneFrame(phone, &in, BUDGET);
 			if (frame >= LEAST_FRAMES && frame % 30 == 0) {
