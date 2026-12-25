@@ -77,6 +77,18 @@ static void note(struct Drawn* d, int64_t x0, int64_t y0, int64_t x1, int64_t y1
 	d->y1 = none || y1 > d->y1 ? (int) y1 : d->y1;
 }
 
+static void notePlaced(struct Placed* list, int64_t x, int64_t y, int64_t w, int64_t h) {
+	if (w < 96 || h < 64) {
+		return;
+	}
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		if (!list[i].count || (list[i].x == x && list[i].y == y && list[i].width == w && list[i].height == h)) {
+			list[i] = (struct Placed) { (int) x, (int) y, (int) w, (int) h, list[i].count + 1 };
+			break;
+		}
+	}
+}
+
 static void shown(struct Drawn* d) {
 	for (int i = 0; i < DRAWN_BOXES && d->x0 < d->x1; i++) {
 		if (!d->boxes[i].count || (d->boxes[i].x0 == d->x0 && d->boxes[i].y0 == d->y0 && d->boxes[i].x1 == d->x1 && d->boxes[i].y1 == d->y1)) {
@@ -125,6 +137,9 @@ NATIVE(fillRect) {
 	if (args[3] > 0 && args[4] > 0 && surfaceOf(vm, REF(0), &s)) {
 		payDrawing(vm, clipped(&s, args[3], args[4]));
 		rectangle(&s, args[1] + s.tx, args[2] + s.ty, args[3], args[4]);
+		if (s.drawn) {
+			notePlaced(s.drawn->fills, args[1] + s.tx, args[2] + s.ty, args[3], args[4]);
+		}
 	}
 	return NATIVE_OK;
 }
@@ -362,6 +377,7 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 	from += (sy + (t->v0 ? h - 1 : 0)) * stride + sx + (t->u0 ? w - 1 : 0);
 	if (s->drawn && j0 < j1 && i0 < i1) {
 		note(s->drawn, x + i0, y + j0, x + i1, y + j1);
+		notePlaced(s->drawn->pictures, x, y, dw, dh);
 	}
 	for (int64_t j = j0; j < j1 && i0 < i1; j++) {
 		uint32_t* const to = s->pixels + (y + j) * s->width + x;
@@ -417,6 +433,7 @@ NATIVE(drawRgb) {
 		int64_t const i0 = most(0, s.x0 - x), i1 = least(w, s.x1 - x);
 		if (s.drawn && i0 < i1 && y < s.y1 && y + h > s.y0) {
 			note(s.drawn, x + i0, most(y, s.y0), x + i1, least(y + h, s.y1));
+			notePlaced(s.drawn->pictures, x, y, w, h);
 		}
 		for (int64_t j = most(0, s.y0 - y), end = least(h, s.y1 - y); j < end && i0 < i1; j++) {
 			uint32_t* const to = s.pixels + (y + j) * s.width + x;

@@ -212,6 +212,12 @@ int main(int argc, char** argv) {
 	for (int i = 0; drawn && i < DRAWN_BOXES && drawn->boxes[i].count; i++) {
 		printf("drawn %d,%d %d,%d %d times\n", drawn->boxes[i].x0, drawn->boxes[i].y0, drawn->boxes[i].x1, drawn->boxes[i].y1, drawn->boxes[i].count);
 	}
+	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
+		printf("picture %dx%d at %d,%d %d times\n", drawn->pictures[i].width, drawn->pictures[i].height, drawn->pictures[i].x, drawn->pictures[i].y, drawn->pictures[i].count);
+	}
+	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->fills[i].count; i++) {
+		printf("filled %dx%d at %d,%d %d times\n", drawn->fills[i].width, drawn->fills[i].height, drawn->fills[i].x, drawn->fills[i].y, drawn->fills[i].count);
+	}
 	free(drawn);
 	if (sum) {
 		vmSave(phone->vm, after);

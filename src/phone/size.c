@@ -13,13 +13,13 @@
 
 #include <stdlib.h>
 
-enum { WIDE = 480, HIGH = 640, FRAMES = 600, LEAST_FRAMES = 240, BUDGET = 400000 };
+enum { WIDE = 480, HIGH = 640, FRAMES = 600, MORE_FRAMES = 1200, LEAST_FRAMES = 240, STILL_FRAMES = 360, BUDGET = 400000 };
 
 static const struct { int16_t width, height; } sizes[] = {
 	{ 96, 65 }, { 101, 64 }, { 101, 80 }, { 120, 130 }, { 120, 146 }, { 120, 160 }, { 128, 116 }, { 128, 128 }, { 128, 149 }, { 128, 160 },
 	{ 130, 130 }, { 132, 176 }, { 160, 128 }, { 176, 144 }, { 176, 182 }, { 176, 204 }, { 176, 205 }, { 176, 206 }, { 176, 208 }, { 176, 220 },
 	{ 208, 208 }, { 220, 176 }, { 240, 240 }, { 240, 298 }, { 240, 299 }, { 240, 300 }, { 240, 304 }, { 240, 320 }, { 240, 400 }, { 240, 432 },
-	{ 320, 240 }, { 352, 416 }, { 360, 640 },
+	{ 320, 240 }, { 352, 416 }, { 360, 640 }, { 640, 360 },
 };
 enum { SIZES = sizeof(sizes) / sizeof(*sizes) };
 
@@ -35,10 +35,10 @@ static bool fitsWidth(const struct Drawn* d) {
 	return bands > 1 && middle;
 }
 
-// The size with the most votes, the smaller of two; -1 when most are for a screen of any size, or there are none
-static int elected(const struct Drawn* d, int* lead) {
-	int votes[SIZES + 1] = { 0 };
-	bool const fits = fitsWidth(d);
+// The size with the most votes, the smaller of two; -1 when most are for a screen of any size, or there are none.
+// middle: whether they're mostly for something in the middle, which can be a title smaller than the game's screen
+static int elected(const struct Drawn* d, bool fits, int* lead, bool* middle) {
+	int votes[SIZES + 1] = { 0 }, centred[SIZES + 1] = { 0 };
 	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
 		int const x0 = d->boxes[i].x0, x1 = d->boxes[i].x1, y0 = d->boxes[i].y0, y1 = d->boxes[i].y1, n = d->boxes[i].count;
 		int const w = x0 && abs(x0 + x1 - WIDE) <= 1 ? x1 - x0 : x1, h = y0 && abs(y0 + y1 - HIGH) <= 1 ? y1 - y0 : y1;
@@ -49,15 +49,15 @@ static int elected(const struct Drawn* d, int* lead) {
 			votes[SIZES] += 2 * n;
 			continue;
 		}
+		bool exact = false;
+		for (int k = 0; k < SIZES; k++) {
+			exact |= w == sizes[k].width && h == sizes[k].height;
+		}
 		for (int k = 0; k < SIZES; k++) {
 			int const sw = sizes[k].width, sh = sizes[k].height;
-			if (w == sw && h == sh) {
-				votes[k] += 4 * n;
-			} else if (w == sw && h < sh) {
-				votes[k] += sh - h <= 40 ? 2 * n : n;
-			} else if (h == sh && w <= 2 * sw) {
-				votes[k] += n;
-			}
+			int const vote = w == sw && h == sh ? 4 * n : w == sw && h < sh ? (sh - h <= 40 ? 2 * n : n) : w == sw && h - sh <= 3 && !exact ? n : h == sh && w <= sw && x1 - x0 >= sw / 2 ? n : 0;
+			votes[k] += vote;
+			centred[k] += w < x1 ? vote : 0;
 		}
 	}
 	int best = SIZES, next = 0;
@@ -70,7 +70,43 @@ static int elected(const struct Drawn* d, int* lead) {
 		next = k != best && votes[k] > next ? votes[k] : next;
 	}
 	*lead = votes[best] - 2 * next;
+	*middle = centred[best] * 2 > votes[best];
 	return best < SIZES && votes[best] ? best : -1;
+}
+
+// What the trial says so far. Around something in the middle there can be a picture just as big as a phone's screen:
+// a frame around a board, or what comes after a small title
+static int judged(const struct Drawn* d, int* lead, bool* middle) {
+	int const titled = elected(d, false, lead, middle);
+	int around = titled;
+	for (int i = 0; *middle && i < DRAWN_PICTURES && d->pictures[i].count; i++) {
+		int const w = d->pictures[i].width, h = d->pictures[i].height;
+		for (int k = 0; k < SIZES && abs(2 * d->pictures[i].x + w - WIDE) <= 2 && abs(2 * d->pictures[i].y + h - HIGH) <= 2; k++) {
+			around = w == sizes[k].width && h == sizes[k].height && w >= sizes[around].width && h >= sizes[around].height ? k : around;
+		}
+	}
+	if (around != titled || !fitsWidth(d)) {
+		return around;
+	}
+	bool rest;
+	return elected(d, true, lead, &rest);
+}
+
+// The size with its top left corner, were it in the middle of the big screen, where the game puts a picture as wide
+// as it. Or the one a picture or a filled box is just as big as, in the corner or the middle
+static int placed(const struct Drawn* d, bool fits) {
+	for (int i = 0; i < 2 * DRAWN_PICTURES; i++) {
+		const struct Placed* const p = i < DRAWN_PICTURES ? &d->pictures[i] : &d->fills[i - DRAWN_PICTURES];
+		int const x = 2 * p->x + p->width - WIDE, y = 2 * p->y + p->height - HIGH;
+		for (int k = 0; p->count && k < SIZES; k++) {
+			int const w = sizes[k].width, h = sizes[k].height;
+			bool const above = i < DRAWN_PICTURES && p->width == w && !x && 2 * p->y + h == HIGH && p->height >= h;
+			if (above || (!fits && p->width == w && p->height == h && (!p->x || abs(x) <= 2) && (!p->y || abs(y) <= 2))) {
+				return k;
+			}
+		}
+	}
+	return -1;
 }
 
 // The biggest size there's a picture just as wide as, and at least a third as high
@@ -120,15 +156,61 @@ static bool still(const struct PhoneConfig* config, int size) {
 	uint32_t* const first = malloc(pixels * sizeof(*first));
 	bool same = phone && first;
 	for (int frame = 0; frame < FRAMES && same && !phone->vm->s->exited; frame++) {
-		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
-		if (frame == LEAST_FRAMES) {
+		// (The left soft key more than once, too: a question can come late)
+		uint32_t const keys = trialKeys(frame) | (frame >= 300 && (frame + 25) % 50 < 6 ? 1u << KEY_SOFT_LEFT : 0);
+		phoneFrame(phone, &(struct PhoneInput) { .keys = keys }, BUDGET);
+		if (frame == STILL_FRAMES) {
 			memcpy(first, phone->state->screen, pixels * sizeof(*first));
 		}
-		same = frame <= LEAST_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
+		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
 	}
 	phoneClose(phone);
 	free(first);
 	return same;
+}
+
+// A game with a small board in the middle can have a picture to go around it, for the one screen it's as big as. A
+// game that puts everything together in a picture first, as big as any screen, isn't asked.
+static int surrounded(const struct PhoneConfig* config, int board, struct Drawn* d) {
+	static const int16_t common[][2] = { { 176, 208 }, { 176, 220 }, { 240, 320 } };
+	for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
+		if (d->pictures[i].width == WIDE && d->pictures[i].height == HIGH) {
+			return board;
+		}
+	}
+	for (int c = 0; c < 3; c++) {
+		int k = 0;
+		while (sizes[k].width != common[c][0] || sizes[k].height != common[c][1]) {
+			k++;
+		}
+		if (sizes[k].width <= sizes[board].width || sizes[k].height <= sizes[board].height) {
+			continue;
+		}
+		struct PhoneConfig trial = *config;
+		trial.width = common[c][0];
+		trial.height = common[c][1];
+		trial.startMs = 1000000000000;
+		trial.print = NULL;
+		trial.log = NULL;
+		char error[256];
+		struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+		bool full = false;
+		memset(d, 0, sizeof(*d));
+		if (phone) {
+			phone->drawn = d;
+		}
+		for (int frame = 0; phone && frame < FRAMES && !full && !phone->vm->s->exited; frame++) {
+			phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+			for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
+				full |= !d->pictures[i].x && !d->pictures[i].y && d->pictures[i].width == trial.width && d->pictures[i].height == trial.height;
+			}
+		}
+		phoneClose(phone);
+		if (full) {
+			return k;
+		}
+	}
+	return board;
 }
 
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
@@ -142,23 +224,26 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	int best = -1, lead = 0;
-	bool fits = false;
+	bool fits = false, middle = false;
 	if (phone && drawn) {
 		phone->drawn = drawn;
-		for (int frame = 0; frame < FRAMES && !phone->vm->s->exited; frame++) {
+		for (int frame = 0; frame < (middle || (best < 0 && !fits) ? MORE_FRAMES : FRAMES) && !phone->vm->s->exited; frame++) {
 			struct PhoneInput const in = { .keys = trialKeys(frame) };
 			phoneFrame(phone, &in, BUDGET);
 			if (frame >= LEAST_FRAMES && frame % 30 == 0) {
-				best = elected(drawn, &lead);
-				if (best >= 0 && lead > 400) {
+				best = judged(drawn, &lead, &middle);
+				fits = fitsWidth(drawn);
+				if (best >= 0 && lead > 400 && !middle) {
 					break;
 				}
 			}
 		}
-		best = elected(drawn, &lead);
+		best = judged(drawn, &lead, &middle);
 		fits = fitsWidth(drawn);
 	}
 	phoneClose(phone);
+	best = best < 0 && drawn ? placed(drawn, fits) : best;
+	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
 	best = best < 0 && !fits ? pictured(config->package) : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One

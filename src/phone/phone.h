@@ -83,10 +83,11 @@ struct PhoneConfig {
 struct Fonts;
 
 // Where a game draws: for finding out the size of the screen it was made for
-enum { DRAWN_BOXES = 64 };
+enum { DRAWN_BOXES = 64, DRAWN_PICTURES = 32 };
 struct Drawn {
 	int x0, y0, x1, y1;                 // since the last time it was shown
 	struct { int x0, y0, x1, y1, count; } boxes[DRAWN_BOXES];
+	struct Placed { int x, y, width, height, count; } pictures[DRAWN_PICTURES], fills[DRAWN_PICTURES];   // the big ones, whole, even where they're cut off
 };
 
 struct Phone {
