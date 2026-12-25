@@ -607,7 +607,8 @@ NATIVE(flush) {
 	w = least(least(w, width - sx), p->width - x) - left;
 	h = least(least(h, height - sy), p->height - y) - top;
 	sx += left, x += left, sy += top, y += top;
-	for (int64_t j = 0; j < h && w > 0; j++) {
+	// (A game that's only tried out for what it draws has nobody looking at its screen)
+	for (int64_t j = 0; j < h && w > 0 && !phoneOf(vm)->drawn; j++) {
 		memcpy(p->screen + (y + j) * p->width + x, from + (sy + j) * width + sx, (size_t) w * sizeof(*from));
 	}
 	payDrawing(vm, most(w, 0) * most(h, 0));

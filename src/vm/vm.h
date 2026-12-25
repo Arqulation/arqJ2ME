@@ -82,6 +82,7 @@ struct Method {
 	uint8_t argSlots;           // this included
 	char returns;               // the descriptor's letter
 	bool checked, bad;
+	bool plain;                 // checked, good, and only code to run: nothing to do before a call but the call
 	int32_t index;              // its place in its class's table, -1 for one that isn't called through it
 	uint32_t id;
 	uint32_t codeLength;

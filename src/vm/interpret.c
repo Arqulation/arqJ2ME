@@ -825,7 +825,7 @@ call: {
 	left -= (int32_t) (pc - since) + CALL_COST;
 	since = pc;
 	Ref lock = 0;
-	if (__builtin_expect(!callee->checked || (callee->flags & (ACC_NATIVE | ACC_SYNCHRONIZED | ACC_ABSTRACT)), 0)) {
+	if (__builtin_expect(!callee->plain, 0)) {
 		SAVE();
 		if (callee->flags & ACC_ABSTRACT) {
 			throwNew(vm, "java/lang/AbstractMethodError", "%s.%s", callee->owner->name, callee->name);
@@ -891,12 +891,12 @@ call: {
 	}
 	int32_t* const calledLocals = sp - callee->argSlots;
 	int32_t* const called = calledLocals + callee->maxLocals;
-	if (called + FRAME_SLOTS + callee->maxStack > stack + STACK_SLOTS || callee->bad) {
+	if (__builtin_expect(called + FRAME_SLOTS + callee->maxStack > stack + STACK_SLOTS, 0)) {
 		SAVE();
 		if (lock) {
 			unlockObject(vm, lock);
 		}
-		throwNew(vm, callee->bad ? "java/lang/VerifyError" : "java/lang/StackOverflowError", NULL);
+		throwNew(vm, "java/lang/StackOverflowError", NULL);
 		goto thrown;
 	}
 	// (Its other variables start at 0, though none is read before it's set: a save state has them)
@@ -925,8 +925,28 @@ call: {
 	NEXT;
 }
 
+	// Back to the method that called, unless there's a lock to give back, a class that's ready now, or no such method.
+	// What the caller gets goes where this one's variables were, or its frame if it had none.
+	#define RETURN(slots, give) \
+		if (__builtin_expect(!(frame[FRAME_LOCK] | frame[FRAME_CLASS]) && frame[FRAME_PREVIOUS] >= 0, 1)) { \
+			left -= (int32_t) (pc - since) + CALL_COST / 2; \
+			frame[FRAME_PC] = (int32_t) (pc - code); \
+			t->frame = frame[FRAME_PREVIOUS]; \
+			give; \
+			sp = locals + (slots); \
+			frame = stack + t->frame; \
+			method = vm->methods[frame[FRAME_METHOD]]; \
+			code = method->code; \
+			owner = method->owner; \
+			constants = owner->constants; \
+			locals = frame - method->maxLocals; \
+			pc = since = code + frame[FRAME_PC]; \
+			if (__builtin_expect(left <= 0, 0)) goto stop; \
+			NEXT; \
+		}
 op_return1: {
 	int32_t const v = sp[-1];
+	RETURN(1, locals[0] = v)
 	PAY();
 	SAVE();
 	popFrame(vm, t, false);
@@ -935,6 +955,7 @@ op_return1: {
 }
 op_return2: {
 	int64_t const v = slot64(sp - 2);
+	RETURN(2, setSlot64(locals, v))
 	PAY();
 	SAVE();
 	popFrame(vm, t, false);
@@ -943,6 +964,7 @@ op_return2: {
 	goto backToCaller;
 }
 op_return0:
+	RETURN(0, (void) 0)
 	PAY();
 	SAVE();
 	popFrame(vm, t, false);

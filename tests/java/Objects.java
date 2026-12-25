@@ -294,6 +294,41 @@ public class Objects {
         System.out.println(l + " " + m);
         System.arraycopy(bytes, 0, bytes, 1, 3);
         System.out.println(bytes[0] + " " + bytes[1] + " " + bytes[2] + " " + bytes[3]);
+        results();
+    }
+
+    // Methods with no variables, whose results go where their own frame was
+    static long wide() {
+        return 0x123456789ABCDEFL;
+    }
+
+    static double half() {
+        return 0.5;
+    }
+
+    static synchronized long locked() {
+        return wide() + 1;
+    }
+
+    static void nothing() {
+    }
+
+    static int deep(int n) {
+        return n == 0 ? 0 : 1 + deep(n - 1);
+    }
+
+    static void results() {
+        long sum = 0;
+        for (int i = 0; i < 3; i++) {
+            nothing();
+            sum += wide() + (long) (half() * 4) + locked();
+        }
+        System.out.println(sum + " " + wide() + " " + half() + " " + locked() + " " + deep(50));
+        try {
+            deep(10000000);
+        } catch (StackOverflowError e) {
+            System.out.println("too deep, and back to " + deep(20) + " " + wide());
+        }
     }
 
     public static class Fresh {

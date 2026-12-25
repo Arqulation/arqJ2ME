@@ -291,6 +291,7 @@ bool checkMethod(struct Vm* vm, struct Method* m) {
 		memcpy(m->code, m->original, m->codeLength);
 		m->depths = k.depths;
 		m->bad = k.bad;
+		m->plain = !k.bad && !(m->flags & (ACC_NATIVE | ACC_SYNCHRONIZED | ACC_ABSTRACT));
 	}
 	free(k.todo);
 	if (m->bad) {
