@@ -265,7 +265,7 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 }
 
 // By the classes of its own a maker's phones had
-enum KeyLayout phoneMaker(const struct Package* package) {
+static enum KeyLayout classMaker(const struct Package* package) {
 	static const struct { const char* name; enum KeyLayout layout; } makers[] = {
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
@@ -291,5 +291,77 @@ enum KeyLayout phoneMaker(const struct Package* package) {
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	return found;
+}
+
+enum { KEY_POINTS = 5, KEY_POINT = 180, KEY_FRAMES = 30 };
+
+// The screen some frames after a key's pressed there, on a phone with these key codes: a number for it
+static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum KeyLayout layout, uint32_t key) {
+	phoneLoad(phone, state, size);
+	phone->state->layout = (int32_t) layout;
+	for (int frame = 0; frame < KEY_FRAMES; frame++) {
+		phoneFrame(phone, &(struct PhoneInput) { .keys = frame < 6 ? key : 0 }, BUDGET);
+	}
+	uint64_t sum = 14695981039346656037u;
+	for (int i = 0; i < phone->width * phone->height; i++) {
+		sum = (sum ^ phone->state->screen[i]) * 1099511628211u;
+	}
+	return sum;
+}
+
+// Whose key codes a game was made for, by the classes it uses or else by which soft keys do something: it's tried on
+// the screen in config, and now and then each maker's are pressed to see
+enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
+	enum KeyLayout found = classMaker(config->package);
+	if (found != LAYOUT_COMMON) {
+		return found;
+	}
+	struct PhoneConfig trial = *config;
+	trial.layout = LAYOUT_COMMON;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	size_t const size = phone ? vmStateSize(phone->vm) : 0;
+	uint8_t* const state = phone ? malloc(size) : NULL;
+	bool known = !state;
+	for (int point = 0; point < KEY_POINTS && !known; point++) {
+		for (int frame = 0; frame < KEY_POINT && !phone->vm->s->exited; frame++) {
+			phoneFrame(phone, &(struct PhoneInput) { 0 }, BUDGET);
+		}
+		if (phone->vm->s->exited) {
+			break;
+		}
+		vmSave(phone->vm, state);
+		uint64_t const still = answer(phone, state, size, LAYOUT_COMMON, 0);
+		// (One maker's soft keys are another's arrows, so one that does something isn't enough by itself, unless no
+		// other maker's keys do more)
+		static const enum PhoneKey keys[3] = { KEY_SOFT_LEFT, KEY_SOFT_RIGHT, KEY_FIRE };
+		static const enum KeyLayout order[KEY_LAYOUTS] = { LAYOUT_COMMON, LAYOUT_MOTOROLA, LAYOUT_LG, LAYOUT_SIEMENS };
+		bool common = false;
+		int most = 0;
+		for (int l = 0; l < KEY_LAYOUTS && !known; l++) {
+			bool did[3];
+			for (int k = 0; k < 3; k++) {
+				did[k] = answer(phone, state, size, order[l], 1u << keys[k]) != still;
+			}
+			bool const soft = did[0] || did[1];
+			int const all = did[0] + did[1] + did[2];
+			if (order[l] == LAYOUT_COMMON) {
+				common = soft;
+				most = all;
+				known = soft && all > 1;
+			} else {
+				known = soft && (all > most || (!common && order[l] != LAYOUT_SIEMENS)) && (did[2] || order[l] != LAYOUT_SIEMENS);
+				found = known ? order[l] : found;
+			}
+		}
+		known |= common;
+		phoneLoad(phone, state, size);
+	}
+	free(state);
+	phoneClose(phone);
 	return found;
 }

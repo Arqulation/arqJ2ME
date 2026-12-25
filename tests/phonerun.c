@@ -9,7 +9,7 @@
 
 // phonerun <game.jar|.zip> [options]: runs a game as the core does, without a frontend.
 //   -z WxH          the screen (240x320)
-//   -l LAYOUT       whose key codes: 0, 1 (Siemens) or 2 (Motorola)
+//   -l LAYOUT       whose key codes: 0, 1 (Siemens), 2 (Motorola) or 3 (LG)
 //   -f FRAMES       how many (600)
 //   -b BUDGET       a frame's work (400000)
 //   -k FRAME:KEY,.. keys pressed for six frames each: 0-9 * # u d l r f(ire) a (left soft) b (right soft) c(lear), or
@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
 		struct timespec from, to;
 		clock_gettime(CLOCK_MONOTONIC, &from);
 		bool const found = phoneSize(&config, &config.width, &config.height);
-		config.layout = phoneMaker(&package);
+		config.layout = phoneMaker(&config);
 		clock_gettime(CLOCK_MONOTONIC, &to);
 		printf("size %dx%d%s layout %d, %.3f s\n", config.width, config.height, found ? "" : " (a guess)", (int) config.layout,
 			(double) (to.tv_sec - from.tv_sec) + (double) (to.tv_nsec - from.tv_nsec) / 1e9);

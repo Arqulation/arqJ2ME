@@ -43,7 +43,8 @@ In the order games need them, from what a set of 313 calls:
 - [x] Every one of the 313 games gets to its first screens or further; games replay from save
       states, and run the same on x86 and ARM
 - [x] Typing text from a keyboard
-- [x] Every game played for two minutes with keys at random, without a crash
+- [x] Every game played for three minutes with keys at random, without a crash
+- [x] The same results from 32- and 64-bit ARM, built for Linux and for Android, as from x86
 - [x] The standalone app: games from .jar and .zip, menus, states and typing, tried on x86
 - [ ] Games played through by hand
 

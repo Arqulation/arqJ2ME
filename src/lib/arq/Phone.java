@@ -27,10 +27,11 @@ public final class Phone {
     public static final int CLEAR = 19;
 
     // What each maker's phones send for the keys from UP on
-    private static final byte[][] CODES = {
-        { -1, -2, -3, -4, -5, -6, -7, -8 },         // Nokia, Sony Ericsson, Samsung, LG
+    private static final short[][] CODES = {
+        { -1, -2, -3, -4, -5, -6, -7, -8 },         // Nokia, Sony Ericsson, Samsung, some LG
         { -59, -60, -61, -62, -26, -1, -4, -12 },   // Siemens
         { -1, -6, -2, -5, -20, -21, -22, -8 },      // Motorola
+        { -1, -2, -3, -4, -5, -202, -203, -8 },     // LG
     };
 
     private Phone() {
@@ -79,7 +80,7 @@ public final class Phone {
         if (code == '*' || code == '#') {
             return code == '*' ? STAR : POUND;
         }
-        byte[] codes = CODES[layout()];
+        short[] codes = CODES[layout()];
         for (int i = 0; i < codes.length; i++) {
             if (codes[i] == code) {
                 return UP + i;

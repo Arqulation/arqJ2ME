@@ -43,8 +43,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"The Phone's Speaker is thin and in one piece, as from the small speaker on the back of a phone of 2005. Clean is all of the sound, as from headphones.",
 		NULL, "audio", { { "clean", "Clean" }, { "speaker", "The Phone's Speaker" }, { NULL, NULL } }, "clean" },
 	{ "arq_j2me_keys", "Phone's Key Codes", NULL,
-		"Which maker's phones the arrows, fire and soft keys are like. Auto goes by the maker whose own classes a game uses. Applies when a game is loaded.",
-		NULL, "input", { { "auto", "Auto" }, { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { NULL, NULL } }, "auto" },
+		"Which maker's phones the arrows, fire and soft keys are like. Auto finds out which a game answers to. Applies when a game is loaded.",
+		NULL, "input", { { "auto", "Auto" }, { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { "lg", "LG" }, { NULL, NULL } }, "auto" },
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
@@ -351,9 +351,9 @@ void retro_unload_game(void) {
 
 // The screen and the keys, for the game in config
 static void readPhone(struct PhoneConfig* config) {
-	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA } };
+	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA },
+		{ "lg", LAYOUT_LG } };
 	int const maker = optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), -1);
-	layout = maker < 0 ? phoneMaker(config->package) : (enum KeyLayout) maker;
 	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
 	int w = 240, h = 320;
 	if (!size || sscanf(size, "%dx%d", &w, &h) != 2 || w <= 0 || w > WIDEST || h <= 0 || h > TALLEST) {
@@ -362,6 +362,9 @@ static void readPhone(struct PhoneConfig* config) {
 	}
 	width = w;
 	height = h;
+	config->width = w;
+	config->height = h;
+	layout = maker < 0 ? phoneMaker(config) : (enum KeyLayout) maker;
 }
 
 bool retro_load_game(const struct retro_game_info* game) {
