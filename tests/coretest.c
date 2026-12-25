@@ -68,8 +68,30 @@ static float sensorInput(unsigned port, unsigned id) {
 	return v[id];
 }
 
+// CORETEST_TEXT="text": typed from frame 300 through the keyboard callback, a key every 5 frames; | is Return, < Backspace
+static retro_keyboard_event_t keyEvent;
+
+static void typeText(void) {
+	const char* const text = getenv("CORETEST_TEXT");
+	unsigned const i = (frame - 300) / 5;
+	if (!text || !keyEvent || frame < 300 || i >= strlen(text)) {
+		return;
+	}
+	char const c = text[i];
+	unsigned const key = c == '|' ? RETROK_RETURN : c == '<' ? RETROK_BACKSPACE : (unsigned) tolower((unsigned char) c);
+	uint32_t const character = c == '|' ? '\r' : c == '<' ? '\b' : (uint32_t) c;
+	if (frame % 5 == 0) {
+		keyEvent(true, key, character, isupper((unsigned char) c) ? RETROKMOD_SHIFT : 0);
+	} else if (frame % 5 == 3) {
+		keyEvent(false, key, character, 0);
+	}
+}
+
 static bool environment(unsigned cmd, void* data) {
 	switch (cmd) {
+	case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
+		keyEvent = ((const struct retro_keyboard_callback*) data)->callback;
+		return true;
 	// CORETEST_UNSEEN: every frame but the one dumped runs with video off, as fast-forward's skipped ones
 	case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
 		if (!getenv("CORETEST_UNSEEN")) {
@@ -478,6 +500,7 @@ int main(int argc, char** argv) {
 			disk.set_eject_state(false);
 		}
 		cheatsAt(frame);
+		typeText();
 		p_retro_run();
 	}
 	dumpingSound = false;

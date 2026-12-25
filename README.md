@@ -7,6 +7,13 @@ A libretro core, with its own standalone app, for Java ME (J2ME) phone games: th
 that draw in 3D don't run yet.
 [docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
 
+## Playing
+
+- **Files:** a game's `.jar`, or its `.jad` with the `.jar` beside it, or a `.zip` of both. Some games need settings that
+  only their `.jad` has; the log says when a game asks for one.
+- **Text fields** take the number keys, as on a phone, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
+  or letters also work as RetroArch's own keys.
+
 ## Legal
 
 - **Your own games.** arqJ2ME comes with no games and doesn't download any. Play only games you own.
