@@ -252,8 +252,8 @@ NATIVE(threadCount) {
 NATIVE(throwableFill) { fillTrace(vm, REF(0)); return NATIVE_OK; }
 static void printLine(struct Vm* vm, const char* line) {
 	if (vm->print) {
-		vm->print(vm->user, line, strlen(line));
-		vm->print(vm->user, "\n", 1);
+		vm->print(vm->printUser, line, strlen(line));
+		vm->print(vm->printUser, "\n", 1);
 	}
 }
 NATIVE(throwablePrint) { describeThrowable(vm, REF(0), printLine); return NATIVE_OK; }
@@ -475,7 +475,7 @@ NATIVE(consoleWrite) {
 		return NATIVE_THROW;
 	}
 	if (vm->print) {
-		vm->print(vm->user, (const char*) data, (size_t) args[3]);
+		vm->print(vm->printUser, (const char*) data, (size_t) args[3]);
 	}
 	return NATIVE_OK;
 }

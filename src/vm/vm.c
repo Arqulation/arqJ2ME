@@ -24,6 +24,7 @@ static size_t lay(struct Vm* vm, uint8_t* block, uint32_t heapSize) {
 	PART(mirrors, vm->classCount * sizeof(Ref));
 	PART(classStates, vm->classCount);
 	PART(classOwners, vm->classCount);
+	PART(device, vm->deviceSize);
 	PART(starts, heapSize / 64);
 	PART(stacks, (size_t) VM_THREADS * STACK_SLOTS * sizeof(int32_t));
 	PART(heap, heapSize + HEAP_GUARD);
@@ -54,10 +55,15 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 		return NULL;
 	}
 	vm->user = config->user;
+	vm->printUser = config->printUser;
+	vm->deviceSize = config->deviceSize;
 	vm->print = config->print;
 	vm->log = config->log;
 	vm->natives[0] = langNatives;
 	vm->natives[1] = ioNatives;
+	for (int i = 0; config->natives && config->natives[i] && i < 5; i++) {
+		vm->natives[2 + i] = config->natives[i];
+	}
 	snprintf(vm->error, sizeof(vm->error), "out of memory");
 	uint32_t const heapSize = config->heapSize;
 	bool good = heapSize >= 1 << 16 && !(heapSize & (heapSize - 1)) && loadProgram(vm, config);

@@ -4,8 +4,7 @@
 #include "libretro.h"
 #include "files.h"
 #include "options.h"
-#include "phone/package.h"
-#include "vm/vm.h"
+#include "phone/phone.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,9 +21,10 @@ static retro_log_printf_t logger;
 enum { WIDEST = 480, TALLEST = 800, SOUND_HZ = 44100, HEAP_SIZE = 8 << 20 };
 
 static struct Package package;
-static struct Vm* vm;
-static uint32_t picture[WIDEST * TALLEST];
+static struct Phone* phone;
 static int width = 240, height = 320, budget;
+static enum KeyLayout layout;
+static bool arrowsAreNumbers;
 
 // --- The options
 
@@ -39,11 +39,18 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_speed", "Phone Speed", NULL,
 		"How much work the phone does in a frame. Games that run as fast as they can want a slower one, and heavy games a faster one.",
 		NULL, "system", { { "50", "Slow" }, { "100", "Normal" }, { "200", "Fast" }, { "400", "Fastest" }, { NULL, NULL } }, "100" },
+	{ "arq_j2me_keys", "Phone's Key Codes", NULL,
+		"Which maker's phones the arrows, fire and soft keys are like. Most games go by Nokia's; try another when a game made for one of these phones doesn't see them. Applies when a game is loaded.",
+		NULL, "input", { { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { NULL, NULL } }, "nokia" },
+	{ "arq_j2me_arrows", "Directions Press", NULL,
+		"What the pad's directions press. Some games only read the number keys.",
+		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The phone." },
+	{ "input", "Input", "The phone's keys." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_options_v2 options = { categories, optionDefinitions };
@@ -52,15 +59,78 @@ static void readOptions(void) {
 	optionsRefresh(environ_cb);
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "100", 100 }, { "200", 200 }, { "400", 400 } };
 	budget = 4000 * optionChoice(environ_cb, "arq_j2me_speed", speeds, sizeof(speeds) / sizeof(*speeds), 100);
+	static const struct OptionChoice arrows[] = { { "arrows", 0 }, { "numbers", 1 } };
+	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
-static void readScreen(void) {
+static void readPhone(void) {
+	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA } };
+	layout = (enum KeyLayout) optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), LAYOUT_COMMON);
 	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
 	int w, h;
 	if (size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= WIDEST && h > 0 && h <= TALLEST) {
 		width = w;
 		height = h;
 	}
+}
+
+// --- The keys
+
+static const struct { unsigned button; enum PhoneKey key; const char* name; } buttons[] = {
+	{ RETRO_DEVICE_ID_JOYPAD_UP, KEY_UP, "Up" }, { RETRO_DEVICE_ID_JOYPAD_DOWN, KEY_DOWN, "Down" },
+	{ RETRO_DEVICE_ID_JOYPAD_LEFT, KEY_LEFT, "Left" }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, KEY_RIGHT, "Right" },
+	{ RETRO_DEVICE_ID_JOYPAD_A, KEY_FIRE, "Fire" }, { RETRO_DEVICE_ID_JOYPAD_B, KEY_0, "0" },
+	{ RETRO_DEVICE_ID_JOYPAD_Y, KEY_STAR, "*" }, { RETRO_DEVICE_ID_JOYPAD_X, KEY_POUND, "#" },
+	{ RETRO_DEVICE_ID_JOYPAD_L, KEY_0 + 1, "1" }, { RETRO_DEVICE_ID_JOYPAD_R, KEY_0 + 3, "3" },
+	{ RETRO_DEVICE_ID_JOYPAD_L2, KEY_0 + 7, "7" }, { RETRO_DEVICE_ID_JOYPAD_R2, KEY_0 + 9, "9" },
+	{ RETRO_DEVICE_ID_JOYPAD_L3, KEY_0 + 5, "5" }, { RETRO_DEVICE_ID_JOYPAD_R3, KEY_CLEAR, "Clear" },
+	{ RETRO_DEVICE_ID_JOYPAD_START, KEY_SOFT_LEFT, "Left Soft Key" }, { RETRO_DEVICE_ID_JOYPAD_SELECT, KEY_SOFT_RIGHT, "Right Soft Key" },
+};
+enum { BUTTONS = sizeof(buttons) / sizeof(*buttons), STICK_REACH = 16384 };
+
+static void describeInput(void) {
+	static struct retro_input_descriptor names[BUTTONS + 5];
+	size_t n = 0;
+	for (; n < BUTTONS; n++) {
+		names[n] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].button, buttons[n].name };
+	}
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "4 / 6" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "2 / 8" };
+	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, names);
+}
+
+// The directions' keys: the arrows, or 2, 4, 6 and 8
+static uint32_t direction(enum PhoneKey arrow, bool numbers) {
+	static const uint8_t number[4] = { 2, 8, 4, 6 };
+	return 1u << (numbers ? number[arrow - KEY_UP] : arrow);
+}
+
+static uint32_t stick(unsigned index, bool numbers) {
+	int const x = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X);
+	int const y = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y);
+	return (x < -STICK_REACH ? direction(KEY_LEFT, numbers) : x > STICK_REACH ? direction(KEY_RIGHT, numbers) : 0) |
+		(y < -STICK_REACH ? direction(KEY_UP, numbers) : y > STICK_REACH ? direction(KEY_DOWN, numbers) : 0);
+}
+
+static struct PhoneInput readInput(void) {
+	struct PhoneInput in = { 0 };
+	for (size_t i = 0; i < BUTTONS; i++) {
+		if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
+			enum PhoneKey const key = buttons[i].key;
+			in.keys |= key >= KEY_UP && key <= KEY_RIGHT ? direction(key, arrowsAreNumbers) : 1u << key;
+		}
+	}
+	in.keys |= stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, arrowsAreNumbers) | stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, !arrowsAreNumbers);
+	if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
+		int const x = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7FFF;
+		int const y = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) + 0x7FFF;
+		in.touching = true;
+		in.touchX = x < 0 ? 0 : x * width / 0xFFFF < width ? x * width / 0xFFFF : width - 1;
+		in.touchY = y < 0 ? 0 : y * height / 0xFFFF < height ? y * height / 0xFFFF : height - 1;
+	}
+	return in;
 }
 
 // --- The frontend
@@ -116,10 +186,14 @@ void retro_run(void) {
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
 		readOptions();
 	}
-	vmFrame(vm, budget);
+	struct PhoneInput const in = readInput();
+	phoneFrame(phone, &in, budget);
+	if (phone->vm->s->exited) {
+		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+	}
 	static const int16_t silence[SOUND_HZ / 60][2];
 	audio_batch_cb(silence[0], SOUND_HZ / 60);
-	video_cb(picture, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*picture));
+	video_cb(phone->state->screen, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*phone->state->screen));
 }
 
 // --- Loading
@@ -219,28 +293,24 @@ static bool openPackage(const struct retro_game_info* game) {
 	return opened;
 }
 
+static struct PhoneConfig phoneConfig(void) {
+	return (struct PhoneConfig) { .package = &package, .width = width, .height = height, .layout = layout, .heapSize = HEAP_SIZE,
+		.startMs = playersTime(), .print = print, .log = logLine };
+}
+
 static bool start(void) {
-	char main[256];
-	if (!packageAttribute(&package, "Main-Class", main, sizeof(main))) {
-		arqLoadError(environ_cb, logger, "arqJ2ME", "phone games (MIDlets) don't run yet, only programs with a main");
-		return false;
-	}
-	for (char* c = main; *c; c++) {
-		*c = *c == '.' ? '/' : *c;
-	}
-	struct VmConfig const config = { .jar = package.jar, .jarSize = package.jarSize, .heapSize = HEAP_SIZE, .startMs = playersTime(),
-		.main = main, .print = print, .log = logLine };
+	struct PhoneConfig const config = phoneConfig();
 	char error[256];
-	vm = vmOpen(&config, error, sizeof(error));
-	if (!vm) {
+	phone = phoneOpen(&config, error, sizeof(error));
+	if (!phone) {
 		arqLoadError(environ_cb, logger, "arqJ2ME", "%s", error);
 	}
-	return vm;
+	return phone;
 }
 
 void retro_unload_game(void) {
-	vmClose(vm);
-	vm = NULL;
+	phoneClose(phone);
+	phone = NULL;
 	packageClose(&package);
 }
 
@@ -250,11 +320,12 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	readOptions();
-	readScreen();
+	readPhone();
 	if (!openPackage(game) || !start()) {
 		retro_unload_game();
 		return false;
 	}
+	describeInput();
 	return true;
 }
 
@@ -264,30 +335,31 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 }
 
 void retro_reset(void) {
-	struct Vm* const old = vm;
-	if (start()) {
-		vmClose(old);
-	} else {
-		vm = old;
-	}
+	struct PhoneConfig const config = phoneConfig();
+	phoneReset(phone, &config);
 }
 
-size_t retro_serialize_size(void) { return vm ? vmStateSize(vm) : 0; }
+size_t retro_serialize_size(void) { return phone ? vmStateSize(phone->vm) : 0; }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!vm || size < vmStateSize(vm)) {
+	if (!phone || size < vmStateSize(phone->vm)) {
 		return false;
 	}
-	vmSave(vm, data);
+	vmSave(phone->vm, data);
 	return true;
 }
 
-bool retro_unserialize(const void* data, size_t size) { return vm && vmLoad(vm, data, size); }
+bool retro_unserialize(const void* data, size_t size) { return phone && phoneLoad(phone, data, size); }
 
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index, (void) enabled, (void) code;
 }
 
-void* retro_get_memory_data(unsigned id) { return vm && id == RETRO_MEMORY_SYSTEM_RAM ? vm->heap : NULL; }
-size_t retro_get_memory_size(unsigned id) { return vm && id == RETRO_MEMORY_SYSTEM_RAM ? vm->s->heapSize : 0; }
+void* retro_get_memory_data(unsigned id) {
+	return !phone ? NULL : id == RETRO_MEMORY_SAVE_RAM ? phone->state->store : id == RETRO_MEMORY_SYSTEM_RAM ? phone->vm->heap : NULL;
+}
+
+size_t retro_get_memory_size(unsigned id) {
+	return !phone ? 0 : id == RETRO_MEMORY_SAVE_RAM ? STORE_SIZE : id == RETRO_MEMORY_SYSTEM_RAM ? phone->vm->s->heapSize : 0;
+}

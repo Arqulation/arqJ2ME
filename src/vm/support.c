@@ -18,7 +18,7 @@ void vmLog(struct Vm* vm, const char* format, ...) {
 	vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
 	if (vm->log) {
-		vm->log(vm->user, line);
+		vm->log(vm->printUser, line);
 	}
 }
 

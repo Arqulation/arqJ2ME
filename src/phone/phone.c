@@ -1,0 +1,243 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// Starting the phone, its keys and touch, and the class library's arq/Phone.
+
+#include "phone/phone.h"
+#include "vm/internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { EVENT_NONE, EVENT_PRESS, EVENT_RELEASE, EVENT_REPEAT, EVENT_TOUCH, EVENT_DRAG, EVENT_LIFT, EVENT_TYPED };
+enum { REPEAT_FIRST = 30, REPEAT_NEXT = 6 };   // frames a key is held before it repeats, and between repeats
+
+#define NATIVE(name) static enum NativeDone name(struct Vm* vm, int32_t* args)
+#define REF(n) ((Ref) args[n])
+#define NOT_NULL(ref) do { if (!(ref)) return throwNew(vm, "java/lang/NullPointerException", NULL); } while (0)
+
+static void unpark(struct Vm* vm) {
+	struct PhoneState* const s = phoneOf(vm)->state;
+	int const n = s->parked - 1;
+	s->permit = 1;
+	if (n >= 0 && n < VM_THREADS && vm->s->threads[n].state == THREAD_PARKED) {
+		wakeThread(vm, &vm->s->threads[n]);
+	}
+	s->parked = 0;
+}
+
+static void post(struct Vm* vm, int type, int a, int b) {
+	struct PhoneState* const s = phoneOf(vm)->state;
+	if (s->eventCount < EVENTS) {
+		s->events[(s->eventAt + s->eventCount++) % EVENTS] = (struct PhoneEvent) { type, a, b };
+	}
+	unpark(vm);
+}
+
+void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget) {
+	struct PhoneState* const s = phone->state;
+	struct Vm* const vm = phone->vm;
+	if (!s->started) {
+		storeCheck(s->store);
+		s->started = 1;
+	}
+	for (int key = 0; key < PHONE_KEYS; key++) {
+		uint32_t const bit = 1u << key;
+		if ((input->keys ^ s->keys) & bit) {
+			post(vm, input->keys & bit ? EVENT_PRESS : EVENT_RELEASE, key, 0);
+			if (input->keys & bit) {
+				s->repeatKey = key;
+				s->repeatIn = REPEAT_FIRST;
+			}
+		}
+	}
+	s->keys = input->keys;
+	if (s->keys >> (s->repeatKey & 31) & 1 && --s->repeatIn <= 0) {
+		post(vm, EVENT_REPEAT, s->repeatKey, 0);
+		s->repeatIn = REPEAT_NEXT;
+	}
+	if (input->touching != (s->touching != 0)) {
+		post(vm, input->touching ? EVENT_TOUCH : EVENT_LIFT, input->touching ? input->touchX : s->touchX, input->touching ? input->touchY : s->touchY);
+	} else if (input->touching && (input->touchX != s->touchX || input->touchY != s->touchY)) {
+		post(vm, EVENT_DRAG, input->touchX, input->touchY);
+	}
+	s->touching = input->touching;
+	if (input->touching) {
+		s->touchX = input->touchX;
+		s->touchY = input->touchY;
+	}
+	for (int i = 0; i < TYPED && input->typed[i]; i++) {
+		post(vm, EVENT_TYPED, input->typed[i], 0);
+	}
+	s->vibrate -= s->vibrate > 0;
+	vmFrame(vm, budget);
+}
+
+// --- arq/Phone
+
+// Until unpark, or for ms milliseconds when that isn't 0. One thread at a time.
+NATIVE(phonePark) {
+	struct PhoneState* const s = phoneOf(vm)->state;
+	if (s->permit) {
+		s->permit = 0;
+		return NATIVE_OK;
+	}
+	struct Thread* const t = currentThread(vm);
+	int64_t const ms = slot64(args);
+	t->state = THREAD_PARKED;
+	t->on = 0;
+	t->wakeAt = ms > 0 ? now(vm) + (ms < 1 << 30 ? ms : 1 << 30) * TICKS_PER_MS : 0;
+	s->parked = vm->s->current + 1;
+	return NATIVE_SWITCH;
+}
+NATIVE(phoneUnpark) { (void) args; unpark(vm); return NATIVE_OK; }
+
+// The next event into an int[3], its type the result
+NATIVE(phoneEvent) {
+	struct PhoneState* const s = phoneOf(vm)->state;
+	uint32_t length = 0;
+	NOT_NULL(args[0]);
+	uint8_t* const into = arrayData(vm, REF(0), &length);
+	args[0] = EVENT_NONE;
+	if (s->eventCount && length >= 3) {
+		struct PhoneEvent const e = s->events[s->eventAt % EVENTS];
+		s->eventAt = (s->eventAt + 1) % EVENTS;
+		s->eventCount--;
+		memcpy(into, &e, sizeof(e));
+		args[0] = e.type;
+	}
+	return NATIVE_OK;
+}
+
+NATIVE(phoneWidth) { args[0] = phoneOf(vm)->state->width; return NATIVE_OK; }
+NATIVE(phoneHeight) { args[0] = phoneOf(vm)->state->height; return NATIVE_OK; }
+NATIVE(phoneLayout) { args[0] = (int32_t) ((uint32_t) phoneOf(vm)->state->layout % KEY_LAYOUTS); return NATIVE_OK; }
+NATIVE(phoneKeys) { args[0] = (int32_t) phoneOf(vm)->state->keys; return NATIVE_OK; }
+NATIVE(phoneVibrate) {
+	int const ms = args[0];
+	phoneOf(vm)->state->vibrate = ms > 0 ? (ms < 60000 ? ms : 60000) * 60 / 1000 + 1 : 0;
+	return NATIVE_OK;
+}
+NATIVE(phoneLight) { phoneOf(vm)->state->light = args[0]; return NATIVE_OK; }
+
+NATIVE(phoneAttribute) {
+	NOT_NULL(args[0]);
+	char name[256], value[4096];
+	stringText(vm, REF(0), name, sizeof(name));
+	args[0] = 0;
+	if (packageAttribute(phoneOf(vm)->package, name, value, sizeof(value))) {
+		args[0] = (int32_t) newStringUtf(vm, value);
+		return args[0] ? NATIVE_OK : NATIVE_THROW;
+	}
+	return NATIVE_OK;
+}
+
+const struct NativeName phoneNatives[] = {
+	{ "arq/Phone.park(J)V", phonePark },
+	{ "arq/Phone.unpark()V", phoneUnpark },
+	{ "arq/Phone.event([I)I", phoneEvent },
+	{ "arq/Phone.width()I", phoneWidth },
+	{ "arq/Phone.height()I", phoneHeight },
+	{ "arq/Phone.keys()I", phoneKeys },
+	{ "arq/Phone.layout()I", phoneLayout },
+	{ "arq/Phone.vibrate(I)V", phoneVibrate },
+	{ "arq/Phone.light(I)V", phoneLight },
+	{ "arq/Phone.attribute(Ljava/lang/String;)Ljava/lang/String;", phoneAttribute },
+	{ NULL, NULL },
+};
+
+// --- Starting
+
+static bool findFields(struct Phone* phone) {
+	const struct Class* const g = findClass(phone->vm, "javax/microedition/lcdui/Graphics");
+	struct { uint32_t* to; const char* name; const char* desc; } const fields[] = {
+		{ &phone->graphics.pixels, "pixels", "[I" }, { &phone->graphics.width, "width", "I" }, { &phone->graphics.height, "height", "I" },
+		{ &phone->graphics.x0, "x0", "I" }, { &phone->graphics.y0, "y0", "I" }, { &phone->graphics.x1, "x1", "I" },
+		{ &phone->graphics.y1, "y1", "I" }, { &phone->graphics.tx, "tx", "I" }, { &phone->graphics.ty, "ty", "I" },
+		{ &phone->graphics.color, "color", "I" }, { &phone->graphics.dotted, "dotted", "I" },
+	};
+	for (size_t i = 0; g && i < sizeof(fields) / sizeof(*fields); i++) {
+		const char* const name = findSymbol(phone->vm, fields[i].name, strlen(fields[i].name));
+		const char* const desc = findSymbol(phone->vm, fields[i].desc, strlen(fields[i].desc));
+		const struct Field* const f = name && desc ? findField(g, name, desc) : NULL;
+		if (!f) {
+			return false;
+		}
+		*fields[i].to = f->at;
+	}
+	return g != NULL;
+}
+
+struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t errorSize) {
+	struct Phone* const phone = calloc(1, sizeof(*phone));
+	snprintf(error, errorSize, "out of memory");
+	if (!phone) {
+		return NULL;
+	}
+	// A phone game's MIDlet, or a program with a main (which is how the tests run)
+	char main[256];
+	if (packageAttribute(config->package, "MIDlet-1", main, sizeof(main)) || !packageAttribute(config->package, "Main-Class", main, sizeof(main))) {
+		snprintf(main, sizeof(main), "javax/microedition/midlet/Runner");
+	}
+	for (char* c = main; *c; c++) {
+		*c = *c == '.' ? '/' : *c;
+	}
+	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, NULL };
+	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize,
+		.startMs = config->startMs, .main = main, .natives = natives, .user = phone, .print = config->print, .log = config->log,
+		.printUser = config->user, .deviceSize = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t) };
+	phone->package = config->package;
+	phone->fonts = fontsOpen(config->width, config->height);
+	phone->vm = phone->fonts ? vmOpen(&vm, error, errorSize) : NULL;
+	if (!phone->vm || !findFields(phone)) {
+		phoneClose(phone);
+		return NULL;
+	}
+	phone->state = phone->vm->device;
+	phone->state->width = phone->width = config->width;
+	phone->state->height = phone->height = config->height;
+	phone->state->layout = phone->layout = (int) config->layout;
+	return phone;
+}
+
+bool phoneLoad(struct Phone* phone, const void* data, size_t size) {
+	if (!vmLoad(phone->vm, data, size)) {
+		return false;
+	}
+	// (The rest is safe whatever it says)
+	struct PhoneState* const s = phone->state;
+	s->width = phone->width;
+	s->height = phone->height;
+	s->layout = phone->layout;
+	s->eventAt %= EVENTS;
+	s->eventCount = s->eventCount < EVENTS ? s->eventCount : EVENTS;
+	return true;
+}
+
+bool phoneReset(struct Phone* phone, const struct PhoneConfig* config) {
+	char error[256];
+	size_t const size = vmStateSize(phone->vm);
+	uint8_t* const state = malloc(size);
+	uint8_t* const store = malloc(STORE_SIZE);
+	struct Phone* const again = state && store ? phoneOpen(config, error, sizeof(error)) : NULL;
+	bool good = again && vmStateSize(again->vm) == size;
+	if (good) {
+		vmSave(again->vm, state);
+		memcpy(store, phone->state->store, STORE_SIZE);
+		good = phoneLoad(phone, state, size);
+		memcpy(phone->state->store, store, STORE_SIZE);
+	}
+	phoneClose(again);
+	free(store);
+	free(state);
+	return good;
+}
+
+void phoneClose(struct Phone* phone) {
+	if (phone) {
+		vmClose(phone->vm);
+		fontsClose(phone->fonts);
+		free(phone);
+	}
+}

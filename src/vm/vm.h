@@ -194,6 +194,7 @@ struct Vm {
 	Ref* mirrors;               // each class's Class object
 	uint8_t* classStates;
 	uint8_t* classOwners;       // the thread that runs its initializer
+	void* device;
 	int32_t* stacks;
 	uint8_t* starts;            // a bit for each 8 bytes of heap an object starts at
 	uint8_t* heap;
@@ -217,7 +218,9 @@ struct Vm {
 	struct { uint32_t type; const struct Method* wanted; struct Method* found; } interfaceCache[1024];
 	char error[256];
 
+	size_t deviceSize;
 	void* user;
+	void* printUser;
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
 	const struct NativeName* natives[8];
@@ -237,7 +240,10 @@ struct VmConfig {
 	int64_t startMs;
 	const char* main;
 	const char* argument;
-	void* user;
+	const struct NativeName* const* natives;   // more native methods for the library, lists ending with a NULL one
+	size_t deviceSize;          // of the machine around this one: vm->device, a part of the block
+	void* user;                 // vm->user
+	void* printUser;            // print's and log's
 	void (*print)(void* user, const char* text, size_t length);
 	void (*log)(void* user, const char* text);
 };
