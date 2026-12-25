@@ -23,12 +23,28 @@ static const struct { int16_t width, height; } sizes[] = {
 };
 enum { SIZES = sizeof(sizes) / sizeof(*sizes) };
 
+// Whether it draws bars and bands as wide as the screen, and has a small picture in the middle. It fits itself
+// to any width then, and the picture's just a title, not the size it's made for
+static bool fitsWidth(const struct Drawn* d) {
+	int bands = 0;
+	bool middle = false;
+	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
+		bands += d->boxes[i].x0 == 0 && d->boxes[i].x1 == WIDE && d->boxes[i].y1 - d->boxes[i].y0 < HIGH ? d->boxes[i].count : 0;
+		middle |= d->boxes[i].x0 && abs(d->boxes[i].x0 + d->boxes[i].x1 - WIDE) <= 2;
+	}
+	return bands > 1 && middle;
+}
+
 // The size with the most votes, the smaller of two; -1 when most are for a screen of any size, or there are none
 static int elected(const struct Drawn* d, int* lead) {
 	int votes[SIZES + 1] = { 0 };
+	bool const fits = fitsWidth(d);
 	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
 		int const x0 = d->boxes[i].x0, x1 = d->boxes[i].x1, y0 = d->boxes[i].y0, y1 = d->boxes[i].y1, n = d->boxes[i].count;
 		int const w = x0 && abs(x0 + x1 - WIDE) <= 1 ? x1 - x0 : x1, h = y0 && abs(y0 + y1 - HIGH) <= 1 ? y1 - y0 : y1;
+		if (fits && x0 && w < x1) {
+			continue;
+		}
 		if (w >= WIDE - 10 && h >= HIGH - 80) {
 			votes[SIZES] += 2 * n;
 			continue;
@@ -126,6 +142,7 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	int best = -1, lead = 0;
+	bool fits = false;
 	if (phone && drawn) {
 		phone->drawn = drawn;
 		for (int frame = 0; frame < FRAMES && !phone->vm->s->exited; frame++) {
@@ -139,13 +156,15 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 			}
 		}
 		best = elected(drawn, &lead);
+		fits = fitsWidth(drawn);
 	}
 	phoneClose(phone);
 	free(drawn);
-	best = best < 0 ? pictured(config->package) : best;
-	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own)
+	best = best < 0 && !fits ? pictured(config->package) : best;
+	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
+	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
-		if (sizes[best].width > sizes[best].height && sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width && still(config, best)) {
+		if (sizes[best].width > sizes[best].height && sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width && still(config, best) && !still(config, k)) {
 			best = k;
 			break;
 		}
