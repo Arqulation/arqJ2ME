@@ -1,0 +1,27 @@
+/* Copyright (c) 2026 Magnominus
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+package arq;
+
+// What System.getProperty knows about the phone
+public final class Properties {
+    private static final String[] VALUES = {
+        "microedition.configuration", "CLDC-1.1",
+        "microedition.profiles", "MIDP-2.0",
+        "microedition.platform", "arqJ2ME",
+        "microedition.locale", "en-US",
+        "microedition.encoding", "ISO-8859-1",
+    };
+
+    private Properties() {
+    }
+
+    public static String get(String key) {
+        for (int i = 0; i < VALUES.length; i += 2) {
+            if (VALUES[i].equals(key)) {
+                return VALUES[i + 1];
+            }
+        }
+        return null;
+    }
+}

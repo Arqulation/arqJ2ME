@@ -1,0 +1,59 @@
+5
+Lazy starts
+6
+Base starts
+Square starts
+made square of 3 0.0 1099511627776
+made square of 2 0.0 1099511627776
+made base 1099511627776
+square of 3 2.5 18 (square of 3 2.5square of 3 2.5) 2
+square of 2 2.5 48 (square of 2 2.5square of 2 2.5) 2
+base -2 basebase 2
+Shape's constants
+4
+---------
+O-------- java.lang.Object
+OSB------ Objects$Square
+OSBCR---- Objects$Cube
+O-----I-- [I
+O----A--J [[I
+O----A-T- [LObjects$Shape;
+O----A-T- [LObjects$Cube;
+O----A--- [[LObjects$Shape;
+O-------- java.lang.String
+finally 0
+0
+finally 1
+8
+finally 2
+-5
+finally 3
+100
+java.lang.NullPointerException
+2
+negative -1
+cast
+java.lang.ArrayStoreException
+[[[I
+java.lang.StringIndexOutOfBoundsException
+special 3
+monitor
+index
+java.lang.ArrayStoreException
+not found no.such.Class
+java.lang.NullPointerException
+java.lang.ArithmeticException
+deep enough true
+breaking
+broken
+14 10 11 12 14 13 14 1 2 5 3 4 5
+Fresh starts
+fresh
+Fresh!
+no constructor
+false true true true
+true
+2 4 true
+-128 -1 truefalse b65535 -24576 -2 4.5
+7 12
+-128 -128 -1 127

@@ -1,0 +1,77 @@
+cmake_minimum_required(VERSION 3.13)
+project(arqJ2ME C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_EXTENSIONS ON)
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+	include(CheckCSourceCompiles)
+	check_c_source_compiles("#if !defined(__ARM_ARCH) || __ARM_ARCH < 7 || __ARM_ARCH_PROFILE == 'M'
+#error not ARMv7-A or later
+#endif
+int main(void) { return 0; }" ARQ_J2ME_THUMB2)
+	# Thumb-2's smaller machine code improves i-cache locality and cuts the binary's size
+	if(ARQ_J2ME_THUMB2)
+		add_compile_options(-mthumb)
+		add_link_options(-mthumb)
+	endif()
+endif()
+
+# Arqulators, from the arqulators submodule (git submodule update --init): libretro.h and the libretro core's
+# options and files, reading a .jar, and the app.
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
+	message(FATAL_ERROR "arqJ2ME builds with the arqulators submodule: git submodule update --init")
+endif()
+add_subdirectory(arqulators)
+
+# The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
+add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
+	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c)
+target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
+target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC m)
+# (Java's arithmetic is the same on every host: no fused multiply-add, no x87)
+target_compile_options(arq_j2me PRIVATE -O3 -falign-functions=64 -ffp-contract=off)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i.86|x86)$")
+	target_compile_options(arq_j2me PRIVATE -msse2 -mfpmath=sse)
+endif()
+# (One dispatch for each bytecode, not one they all share)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	set_source_files_properties(src/vm/interpret.c PROPERTIES COMPILE_OPTIONS "-fno-gcse;-fno-crossjumping")
+endif()
+include(CheckIPOSupported)
+check_ipo_supported(RESULT ipo)
+if(ipo)
+	set_property(TARGET arq_j2me PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+endif()
+
+# The headless runner: a program's output, and checks that save states replay exactly
+add_executable(vmrun tests/vmrun.c)
+target_link_libraries(vmrun arq_j2me)
+
+# The libretro core, with Arqulators' libretro pieces (core options, files) and RetroArch's archive reading
+# for games in a .zip or .7z
+add_library(arq_j2me_libretro SHARED libretro/libretro.c)
+if(ANDROID)
+	set_target_properties(arq_j2me_libretro PROPERTIES OUTPUT_NAME arq_j2me_libretro_android)
+endif()
+target_link_libraries(arq_j2me_libretro arq_j2me arqulators-libretro arqulators-archive ZLIB::ZLIB m)
+set_target_properties(arq_j2me_libretro PROPERTIES PREFIX "")
+target_link_options(arq_j2me_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
+
+# arq_j2me, the standalone app: Arqulators' (arqulators/app) with the core linked in, named by app.cmake
+option(ARQ_J2ME_APP "Build arq_j2me, the standalone SDL2 app" OFF)
+if(ARQ_J2ME_APP)
+	arqulators_app(arq_j2me-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
+		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		LIBS arq_j2me arqulators-libretro)
+endif()
+
+# Drives the libretro core like a frontend and checks save states replay exactly
+add_executable(coretest tests/coretest.c)
+target_include_directories(coretest PRIVATE arqulators/libretro)
+target_link_libraries(coretest ZLIB::ZLIB dl)

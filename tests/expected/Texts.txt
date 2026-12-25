@@ -1,0 +1,45 @@
+43 -609428141 4 16 -1 41 0 17 31 43 40
+quick|dog|THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG|the quick brown fox jumps over the lazy dog|The quick br0wn f0x jumps 0ver the lazy d0g
+true true true false -1 1 1 true true
+trim me||ab|x|true
+false true true
+true true
+true 6
+1c21.52.25truenullxy 20
+Ta 42 1c21.52.25truenullxy | 1c21.52.25truenullxy
+yxlluneurt52.25.12c1 24 aT
+yxllu|u 10
+97 195 169 226 130 172 0 122 true BC
+true 4
+true
+no such encoding
+15 -1 true truefalse Z ctrue-3
+true 2 1073217536 1069547520 false 1231
+44 -90502672
+-123456789 -9223372036854775803 -2 8364 200 true 1.1 -1.0E100 true 3 1 98 -1
+the end
+233 8364 120 -1
+4
+[7, null, in, 8, 2, 9, 3, 10, 4, 11, 12, 6, 0, 7, 1, 8, 2, 9, 3, 10, 4, 11, 5, 12] 24 14 14 true 1
+past the end
+2 baatrue
+empty
+66 66 1841380490 one null true true
+-1170105035 63 43 884324181205335268 0.9420735 0.27707849007413665
+-1671429044
+1970-1-1 5 0:0:0.0 0am
+1078117567008
+2000-2-29 3 0:0:0.0 0am
+1078117567008
+2000-2-29 3 23:59:59.999 11pm
+1078117567008
+2001-9-9 1 1:46:40.0 1am
+1078117567008
+1969-12-31 4 23:59:59.999 11pm
+1078117567008
+1899-12-31 1 23:59:59.999 11pm
+1078117567008
+2100-1-1 6 0:0:0.0 0am
+1078117567008
+2024-2-29 5 0:0:0.0 0am
+1078117567008
