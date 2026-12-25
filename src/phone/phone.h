@@ -19,7 +19,12 @@ enum PhoneKey {
 // Whose phones' key codes: arq/Phone's CODES
 enum KeyLayout { LAYOUT_COMMON, LAYOUT_SIEMENS, LAYOUT_MOTOROLA, KEY_LAYOUTS };
 
-enum { STORE_SIZE = 256 << 10, EVENTS = 64, TYPED = 8 };
+enum { STORE_SIZE = 256 << 10, EVENTS = 64, TYPED = 8, SOUNDS = 16, VOICES = 32 };
+// (Sound's time goes in blocks of 49 samples, 900 a second)
+enum { SOUND_HZ = 44100, SOUND_CLOCK = 900, FRAME_SAMPLES = SOUND_HZ / 60 };
+
+// What happens to the phone, as src/lib's arq/Phone has it
+enum PhoneEventType { EVENT_NONE, EVENT_PRESS, EVENT_RELEASE, EVENT_REPEAT, EVENT_TOUCH, EVENT_DRAG, EVENT_LIFT, EVENT_TYPED, EVENT_SOUND };
 
 struct PhoneInput {
 	uint32_t keys;              // held, a bit for each PhoneKey
@@ -28,7 +33,21 @@ struct PhoneInput {
 	uint16_t typed[TYPED];      // characters from a keyboard, 0 after the last
 };
 
-struct PhoneEvent { int32_t type, a, b; };   // (types as src/lib's arq/Phone has them)
+struct PhoneEvent { int32_t type, a, b; };
+
+struct Channel { uint8_t program, volume, expression, pan, range, pedal; uint16_t bend, parameter; };
+struct Playing {
+	int32_t id;                 // 0 for none
+	uint32_t data;              // a byte[]
+	int32_t recorded, rate, loops, volume, ending;
+	uint32_t clock, at, fraction;
+	struct Channel channels[16];
+};
+struct Voice {
+	int32_t sound, channel, note, velocity, hz, patch, stage, rising, held, age, beats;   // sound from 1, 0 for a free one
+	int32_t level[2], last[2];
+	uint32_t phase[2], noise;
+};
 
 struct PhoneState {
 	int32_t width, height, layout;
@@ -40,6 +59,10 @@ struct PhoneState {
 	int32_t touching, touchX, touchY;
 	int32_t vibrate;            // frames left
 	int32_t light;
+	uint32_t soundCount;
+	int32_t voiceAge;
+	struct Playing sounds[SOUNDS];
+	struct Voice voices[VOICES];
 	uint32_t storeChanges;
 	int32_t started;            // the first frame has begun, and the save file been looked at
 	uint8_t store[STORE_SIZE];
@@ -64,6 +87,7 @@ struct Phone {
 	const struct Package* package;
 	struct Fonts* fonts;
 	int width, height, layout;
+	int16_t audio[FRAME_SAMPLES][2];   // the last frame's
 	// Where the fields of the library's classes that C reads are
 	struct { uint32_t pixels, width, height, x0, y0, x1, y1, tx, ty, color, dotted; } graphics;
 };
@@ -81,7 +105,35 @@ bool phoneReset(struct Phone* phone, const struct PhoneConfig* config);
 
 static inline struct Phone* phoneOf(const struct Vm* vm) { return vm->user; }
 
-extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[];
+extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[], soundNatives[], nokiaNatives[];
+
+void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b);
+
+// Drawing (graphics.c): where a Graphics draws, false when nothing would show
+struct Surface {
+	uint32_t* pixels;
+	int64_t width, height;
+	int64_t x0, y0, x1, y1;     // the clip, inside the picture
+	int64_t tx, ty;
+	uint32_t color;
+	bool dotted;
+};
+bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s);
+// w by h dots from sx, sy in a picture stride wide, turned as Sprite's TRANS_ has it, to x, y
+void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t sx, int64_t sy, int64_t w, int64_t h, int turn, int64_t x, int64_t y,
+	bool opaque);
+void drawSpan(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint32_t color);
+void payDrawing(struct Vm* vm, int64_t pixels);
+
+// Sound (sound.c)
+void soundTables(void);
+void soundFrame(struct Phone* phone);
+// Sound files (tunes.c): a tune's events, by time, or a recording's 16-bit samples, malloc'ed
+enum { TONE_ON = 0xF1, TONE_OFF = 0xF2, TUNE_END = 0xFF };   // besides MIDI's own; TONE_ON has its Hz in a and b
+struct SoundEvent { uint32_t time; uint8_t status, a, b, zero; };
+enum TuneKind { TUNE_ANY, TUNE_TONES };
+struct Tune { uint8_t* data; size_t size; bool recorded; int32_t rate, ms; };
+bool readTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
 
 // The record stores' memory (store.c): made good when it isn't what the phone wrote
 void storeCheck(uint8_t* store);

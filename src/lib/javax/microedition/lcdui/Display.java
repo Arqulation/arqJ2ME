@@ -3,7 +3,9 @@
 
 package javax.microedition.lcdui;
 
+import arq.Events;
 import arq.Phone;
+import arq.Sound;
 import java.util.Vector;
 import javax.microedition.midlet.MIDlet;
 
@@ -262,6 +264,10 @@ public class Display {
         if (type == Phone.NONE) {
             return false;
         }
+        if (type == Phone.SOUND) {
+            Sound.ended(e[1], e[2] != 0);
+            return true;
+        }
         Displayable d;
         synchronized (this) {
             d = shown;
@@ -309,6 +315,7 @@ public class Display {
             try {
                 busy = change();
                 busy |= event(e);
+                busy |= Events.run();
                 paintNow();
                 busy |= runNext();
             } catch (Throwable problem) {

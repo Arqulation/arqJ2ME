@@ -13,6 +13,7 @@ public final class Phone {
     public static final int DRAG = 5;
     public static final int LIFT = 6;
     public static final int TYPED = 7;
+    public static final int SOUND = 8;
 
     public static final int STAR = 10;
     public static final int POUND = 11;

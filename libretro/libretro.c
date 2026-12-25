@@ -18,7 +18,7 @@ static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
 static retro_log_printf_t logger;
 
-enum { WIDEST = 480, TALLEST = 800, SOUND_HZ = 44100, HEAP_SIZE = 8 << 20 };
+enum { WIDEST = 480, TALLEST = 800, HEAP_SIZE = 8 << 20 };
 
 static struct Package package;
 static struct Phone* phone;
@@ -191,8 +191,7 @@ void retro_run(void) {
 	if (phone->vm->s->exited) {
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 	}
-	static const int16_t silence[SOUND_HZ / 60][2];
-	audio_batch_cb(silence[0], SOUND_HZ / 60);
+	audio_batch_cb(phone->audio[0], FRAME_SAMPLES);
 	video_cb(phone->state->screen, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*phone->state->screen));
 }
 

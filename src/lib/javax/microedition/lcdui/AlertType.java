@@ -3,6 +3,8 @@
 
 package javax.microedition.lcdui;
 
+import arq.Sound;
+
 public class AlertType {
     public static final AlertType INFO = new AlertType(1);
     public static final AlertType WARNING = new AlertType(2);
@@ -24,6 +26,7 @@ public class AlertType {
         if (display == null) {
             throw new NullPointerException();
         }
-        return false;
+        Sound.tone(kind == 3 ? 440 : kind == 4 ? 1568 : 988, kind == 4 ? 600 : 180, null).start(1);
+        return true;
     }
 }

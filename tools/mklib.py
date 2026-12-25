@@ -37,8 +37,10 @@ def compile_to(folder):
         sys.exit(f"mklib.py needs javac {JAVAC}, and this is {text.strip()}")
     sources = [os.path.join(SOURCE, f) for f in files(SOURCE, ".java")]
     # (Its own java.lang, with nothing of the desktop's to see)
-    subprocess.run(["javac", "-J-Xmx512m", "-source", "8", "-target", "8", "-bootclasspath", folder, "-Xlint:-options", "-g:none",
-                    "-encoding", "UTF-8", "-d", folder] + sources, check=True)
+    done = subprocess.run(["javac", "-J-Xmx256m", "-J-XX:+UseSerialGC", "-source", "8", "-target", "8", "-bootclasspath", folder, "-Xlint:-options", "-g:none",
+                    "-encoding", "UTF-8", "-d", folder] + sources)
+    if done.returncode:
+        sys.exit(f"javac failed ({done.returncode})")
 
 
 def library(folder):

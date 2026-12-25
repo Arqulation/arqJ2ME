@@ -1,0 +1,557 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// What's playing: tunes, on a two-operator FM synthesizer like the ones phones had, and recorded sound. A tune is
+// a list of struct SoundEvent and a recording 16-bit samples, both made by tunes.c and kept in a byte[] in the Java
+// heap, held by arq/Sound while it plays. The parts are in PhoneState, in whole numbers, so a state replays exactly.
+
+#include "phone/phone.h"
+#include "vm/internal.h"
+
+#include <stdlib.h>
+
+#define NATIVE(name) static enum NativeDone name(struct Vm* vm, int32_t* args)
+#define REF(n) ((Ref) args[n])
+#define NOT_NULL(ref) do { if (!(ref)) return throwNew(vm, "java/lang/NullPointerException", NULL); } while (0)
+
+enum { BLOCK = SOUND_HZ / SOUND_CLOCK, FULL = 1 << 24, DRUMS = 9, TONE = 128, RELEASED = 2 };
+
+// --- Instruments: the carrier's and the modulator's frequency (halves of the note's), how much the second
+// bends the first and itself, and how each rises, falls to a level and dies away (ms, percent)
+struct Patch {
+	uint8_t carrier, modulator, depth, feedback;
+	uint16_t attack, decay; uint8_t sustain; uint16_t release;
+	uint16_t attack2, decay2; uint8_t sustain2;
+	uint8_t vibrato, loud;
+};
+static const struct Patch patches[] = {
+	/* 0 piano        */ { 2, 2, 60, 10, 2, 1800, 0, 180, 1, 700, 12, 0, 110 },
+	/* 1 bright piano */ { 2, 2, 90, 14, 2, 1500, 0, 160, 1, 600, 16, 0, 105 },
+	/* 2 e. piano     */ { 2, 28, 26, 0, 2, 1900, 0, 220, 1, 380, 4, 0, 115 },
+	/* 3 clavinet     */ { 2, 6, 80, 20, 1, 800, 0, 90, 1, 500, 30, 0, 95 },
+	/* 4 bells        */ { 2, 7, 60, 0, 1, 1700, 0, 600, 1, 1200, 10, 0, 100 },
+	/* 5 mallets      */ { 2, 8, 44, 0, 1, 420, 0, 160, 1, 120, 0, 0, 125 },
+	/* 6 organ        */ { 2, 4, 50, 8, 6, 100, 90, 60, 4, 100, 90, 0, 85 },
+	/* 7 reed organ   */ { 2, 2, 70, 30, 30, 200, 85, 90, 20, 200, 80, 6, 80 },
+	/* 8 soft guitar  */ { 2, 6, 40, 6, 1, 1000, 0, 140, 1, 260, 6, 0, 115 },
+	/* 9 drive guitar */ { 2, 2, 120, 60, 3, 2500, 55, 90, 2, 1500, 70, 4, 75 },
+	/* 10 muted guitar*/ { 2, 6, 60, 10, 1, 220, 0, 60, 1, 120, 0, 0, 110 },
+	/* 11 finger bass */ { 2, 2, 76, 16, 2, 1100, 20, 80, 1, 320, 14, 0, 140 },
+	/* 12 slap bass   */ { 2, 4, 100, 20, 1, 800, 10, 70, 1, 260, 14, 0, 130 },
+	/* 13 synth bass  */ { 1, 2, 110, 40, 2, 700, 30, 60, 1, 300, 26, 0, 125 },
+	/* 14 strings     */ { 2, 2, 54, 40, 90, 400, 85, 260, 60, 500, 70, 8, 78 },
+	/* 15 slow strings*/ { 2, 2, 44, 30, 200, 600, 85, 420, 150, 600, 70, 8, 78 },
+	/* 16 pizzicato   */ { 2, 4, 46, 8, 1, 260, 0, 120, 1, 120, 0, 0, 125 },
+	/* 17 choir       */ { 2, 2, 28, 14, 110, 500, 85, 300, 90, 500, 70, 10, 90 },
+	/* 18 brass       */ { 2, 2, 90, 34, 26, 300, 80, 90, 44, 240, 62, 5, 84 },
+	/* 19 soft brass  */ { 2, 2, 60, 20, 50, 400, 82, 130, 70, 300, 60, 5, 86 },
+	/* 20 sax         */ { 2, 4, 72, 24, 24, 300, 78, 90, 20, 300, 60, 9, 82 },
+	/* 21 clarinet    */ { 2, 4, 56, 0, 22, 300, 85, 80, 18, 300, 80, 6, 90 },
+	/* 22 flute       */ { 2, 2, 20, 6, 36, 300, 88, 100, 20, 200, 60, 10, 105 },
+	/* 23 square lead */ { 2, 4, 86, 0, 3, 200, 90, 50, 2, 200, 100, 4, 72 },
+	/* 24 saw lead    */ { 2, 2, 110, 60, 4, 200, 88, 60, 2, 200, 95, 4, 68 },
+	/* 25 soft lead   */ { 2, 2, 50, 20, 14, 300, 85, 100, 10, 300, 70, 6, 84 },
+	/* 26 pad         */ { 2, 5, 40, 14, 160, 700, 82, 480, 200, 900, 60, 8, 74 },
+	/* 27 glassy pad  */ { 2, 7, 46, 6, 40, 1500, 40, 600, 10, 1600, 30, 6, 82 },
+	/* 28 plucked     */ { 2, 6, 74, 26, 1, 900, 0, 120, 1, 400, 14, 0, 100 },
+	/* 29 steel drum  */ { 2, 5, 60, 6, 1, 700, 0, 200, 1, 240, 6, 0, 110 },
+	/* 30 wood        */ { 2, 9, 70, 20, 1, 130, 0, 60, 1, 60, 0, 0, 130 },
+	/* 31 noise       */ { 2, 13, 220, 120, 30, 900, 40, 300, 10, 900, 70, 0, 60 },
+	/* 32 a phone's   */ { 2, 6, 34, 0, 2, 100, 100, 12, 2, 100, 100, 0, 80 },
+};
+static const uint8_t programs[129] = {
+	0, 0, 1, 1, 2, 2, 3, 3,         4, 4, 4, 5, 5, 5, 4, 28,        6, 6, 6, 6, 7, 7, 7, 7,         8, 8, 8, 8, 10, 9, 9, 9,
+	11, 11, 11, 11, 12, 12, 13, 13, 14, 14, 14, 14, 14, 16, 8, 5,   14, 15, 14, 15, 17, 17, 17, 18, 18, 18, 18, 19, 19, 18, 18, 19,
+	20, 20, 20, 20, 21, 20, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 23, 24, 25, 25, 9, 17, 24, 13,  26, 26, 24, 17, 26, 27, 26, 26,
+	27, 26, 27, 27, 26, 24, 26, 27, 28, 28, 28, 28, 29, 7, 14, 21,  4, 4, 29, 30, 5, 5, 13, 31,     31, 31, 31, 22, 4, 31, 31, 31,
+	32,
+};
+
+// Drums: where the tone starts and ends (Hz) and how fast it gets there, how long it lasts (ms), and how much is noise
+// and how thin that is
+struct Drum { uint16_t from, to, sweep, length; uint8_t noise, thin, loud; };
+static const struct Drum kinds[] = {
+	{ 160, 48, 24, 190, 6, 0, 210 },     // 0 bass drum
+	{ 240, 180, 30, 130, 70, 1, 130 },   // 1 snare
+	{ 900, 700, 10, 60, 60, 1, 100 },    // 2 side stick
+	{ 1000, 900, 10, 110, 96, 1, 110 },  // 3 clap
+	{ 8000, 8000, 1, 45, 100, 2, 70 },   // 4 closed hat
+	{ 8000, 8000, 1, 260, 100, 2, 64 },  // 5 open hat
+	{ 5000, 5000, 1, 900, 98, 2, 80 },   // 6 crash
+	{ 3300, 3300, 1, 420, 80, 2, 50 },   // 7 ride
+	{ 0, 0, 60, 260, 10, 0, 170 },       // 8 tom, by its note
+	{ 560, 540, 10, 160, 4, 0, 90 },     // 9 cowbell
+	{ 0, 0, 20, 160, 8, 0, 130 },        // 10 hand drum, by its note
+	{ 6000, 6000, 1, 70, 100, 2, 56 },   // 11 shaker
+	{ 2400, 2300, 10, 50, 10, 0, 90 },   // 12 wood
+	{ 5200, 5100, 10, 380, 20, 0, 50 },  // 13 triangle
+};
+static const uint8_t drums[47] = {   // from 35
+	0, 0, 2, 1, 3, 1, 8, 4, 8, 4, 8, 5, 8, 8, 6, 8, 7, 6, 7, 11, 6, 9, 6, 11, 7, 10, 10, 10, 10, 10, 10, 10, 9, 9, 11, 11, 12, 12, 11, 11, 12, 12, 12, 10, 10,
+	13, 13,
+};
+
+static int16_t sine[1025];
+static uint32_t steps[128], parts[257];   // a note's step through a sine wave (2^32), and the 256ths of a semitone (16.16)
+
+void soundTables(void) {
+	if (steps[0]) {
+		return;
+	}
+	for (int i = 0; i < 1025; i++) {
+		sine[i] = (int16_t) (mathSin((double) i * (6.28318530717958647692 / 1024)) * 32767);
+	}
+	// (By multiplying only, so every host has the same)
+	double const semitone = 1.05946309435929526456, part = 1.00022565930507071;
+	double step = 13.75 / SOUND_HZ * 4294967296.0;   // (note 9 is an A)
+	for (int i = 9; i < 128; i++) {
+		steps[i] = (uint32_t) step;
+		step *= semitone;
+	}
+	for (int i = 0; i < 9; i++) {
+		steps[i] = steps[i + 12] / 2;
+	}
+	double p = 65536;
+	for (int i = 0; i < 257; i++) {
+		parts[i] = (uint32_t) p;
+		p *= part;
+	}
+}
+
+static int32_t wave(uint32_t phase) {
+	uint32_t const at = phase >> 22, between = phase >> 12 & 1023;
+	return sine[at] + (((sine[at + 1] - sine[at]) * (int32_t) between) >> 10);
+}
+
+// What's taken off a level each block, of 65536, to fall by most of it in ms
+static int32_t fall(int ms) {
+	int32_t const blocks = ms * SOUND_CLOCK / 1000;
+	return blocks < 4 ? 40000 : 196608 / blocks > 40000 ? 40000 : 196608 / blocks;
+}
+
+static void step(int32_t* level, int32_t rising, int attack, int decay, int sustain, int release, int stage) {
+	if (stage == RELEASED) {
+		*level -= (int32_t) (((int64_t) *level * fall(release)) >> 16) + 64;
+	} else if (rising) {
+		int32_t const blocks = attack * SOUND_CLOCK / 1000;
+		*level += FULL / (blocks > 0 ? blocks : 1);
+	} else {
+		int32_t const to = FULL / 100 * sustain;
+		*level -= (int32_t) (((int64_t) (*level - to) * fall(decay)) >> 16);
+	}
+	*level = *level < 0 ? 0 : *level > FULL ? FULL : *level;
+}
+
+static struct Voice* freeVoice(struct PhoneState* s) {
+	struct Voice* best = &s->voices[0];
+	for (int i = 0; i < VOICES; i++) {
+		struct Voice* const v = &s->voices[i];
+		if (!v->sound) {
+			return v;
+		}
+		bool const released = v->stage == RELEASED, bestReleased = best->stage == RELEASED;
+		if (released != bestReleased ? released : v->age - best->age < 0) {
+			best = v;
+		}
+	}
+	return best;
+}
+
+static uint32_t hertz(uint32_t hz) { return (uint32_t) (((uint64_t) hz << 32) / SOUND_HZ); }
+
+static void press(struct PhoneState* s, int sound, int channel, int note, int velocity, int hz) {
+	struct Voice* const v = freeVoice(s);
+	const struct Playing* const p = &s->sounds[sound];
+	*v = (struct Voice) { .sound = sound + 1, .channel = channel, .note = note, .velocity = velocity, .hz = hz, .age = s->voiceAge++, .noise = 0x1234567,
+		.patch = programs[p->channels[channel].program > TONE ? 0 : p->channels[channel].program], .rising = 3 };
+	if (channel == DRUMS && !hz) {
+		v->patch = -1 - (note >= 35 && note < 35 + (int) sizeof(drums) ? drums[note - 35] : 12);
+		v->level[0] = v->level[1] = FULL;
+		v->rising = 0;
+		if (v->patch == -1 - 4) {   // (a closed hat stops an open one)
+			for (int i = 0; i < VOICES; i++) {
+				if (s->voices[i].sound == sound + 1 && s->voices[i].patch == -1 - 5) {
+					s->voices[i].sound = 0;
+				}
+			}
+		}
+	}
+}
+
+static void release(struct PhoneState* s, int sound, int channel, int note, bool all) {
+	bool const held = s->sounds[sound].channels[channel].pedal;
+	for (int i = 0; i < VOICES; i++) {
+		struct Voice* const v = &s->voices[i];
+		if (v->sound == sound + 1 && v->channel == channel && v->patch >= 0 && v->stage != RELEASED && (all || v->note == note)) {
+			if (held && !all) {
+				v->held = 1;
+			} else {
+				v->stage = RELEASED;
+			}
+			if (!all) {
+				return;
+			}
+		}
+	}
+}
+
+static void silence(struct PhoneState* s, int sound) {
+	for (int i = 0; i < VOICES; i++) {
+		if (s->voices[i].sound == sound + 1) {
+			s->voices[i].sound = 0;
+		}
+	}
+}
+
+static void resetChannels(struct Playing* p) {
+	for (int i = 0; i < 16; i++) {
+		p->channels[i] = (struct Channel) { .volume = 100, .expression = 127, .pan = 64, .bend = 8192, .range = 2, .parameter = 0x3FFF };
+	}
+}
+
+static void happen(struct PhoneState* s, int sound, const struct SoundEvent* e, bool heard) {
+	struct Playing* const p = &s->sounds[sound];
+	int const channel = e->status & 15, a = e->a & 127, b = e->b & 127;
+	struct Channel* const c = &p->channels[channel];
+	switch (e->status >> 4) {
+	case 8: release(s, sound, channel, a, false); break;
+	case 9:
+		if (!b) {
+			release(s, sound, channel, a, false);
+		} else if (heard) {
+			press(s, sound, channel, a, b, 0);
+		}
+		break;
+	case 11:
+		switch (a) {
+		case 6: if (!c->parameter) c->range = (uint8_t) (b < 24 ? b : 24); break;
+		case 7: c->volume = (uint8_t) b; break;
+		case 10: c->pan = (uint8_t) b; break;
+		case 11: c->expression = (uint8_t) b; break;
+		case 64:
+			c->pedal = b >= 64;
+			for (int i = 0; i < VOICES && !c->pedal; i++) {
+				if (s->voices[i].sound == sound + 1 && s->voices[i].channel == channel && s->voices[i].held) {
+					s->voices[i].held = 0;
+					s->voices[i].stage = RELEASED;
+				}
+			}
+			break;
+		case 98: case 99: c->parameter = 0x3FFF; break;
+		case 100: c->parameter = (uint16_t) ((c->parameter & 0x3F80) | b); break;
+		case 101: c->parameter = (uint16_t) ((c->parameter & 127) | b << 7); break;
+		case 120: case 123: release(s, sound, channel, 0, true); break;
+		case 121: c->expression = 127; c->pedal = 0; c->bend = 8192; break;
+		default: break;
+		}
+		break;
+	case 12: c->program = (uint8_t) (e->b ? TONE : a); break;
+	case 14: c->bend = (uint16_t) (a | b << 7); break;
+	case 15:
+		if (e->status == TONE_ON && heard) {
+			press(s, sound, 0, 0, 127, e->a | e->b << 8);
+		} else if (e->status == TONE_OFF) {
+			release(s, sound, 0, 0, true);
+		}
+		break;
+	default: break;
+	}
+}
+
+static const struct SoundEvent* eventsOf(const struct Vm* vm, const struct Playing* p, uint32_t* count) {
+	const struct SoundEvent* const e = (const struct SoundEvent*) (const void*) arrayData(vm, p->data, count);
+	*count /= sizeof(*e);
+	return e;
+}
+
+// A tune from there on, with the channels as what came before leaves them
+static void seek(const struct Vm* vm, struct PhoneState* s, int sound, uint32_t clock) {
+	struct Playing* const p = &s->sounds[sound];
+	uint32_t count = 0;
+	const struct SoundEvent* const e = eventsOf(vm, p, &count);
+	resetChannels(p);
+	for (p->at = 0; p->at < count && e[p->at].time < clock; p->at++) {
+		happen(s, sound, &e[p->at], false);
+	}
+	p->clock = clock;
+	p->fraction = 0;
+}
+
+// The end of it: from the start again, or no more; Java is told
+static void ended(struct Vm* vm, struct PhoneState* s, int sound) {
+	struct Playing* const p = &s->sounds[sound];
+	bool const again = p->loops < 0 || --p->loops > 0;
+	phonePost(vm, EVENT_SOUND, p->id, again);
+	if (!again) {
+		if (p->recorded) {
+			p->id = 0;
+		} else {
+			p->ending = 1;   // (what still sounds dies away)
+			for (int c = 0; c < 16; c++) {
+				p->channels[c].pedal = 0;
+				release(s, sound, c, 0, true);
+			}
+		}
+	} else if (p->recorded) {
+		p->at = p->fraction = p->clock = 0;
+	} else {
+		for (int c = 0; c < 16; c++) {
+			release(s, sound, c, 0, true);
+		}
+		seek(vm, s, sound, 0);
+	}
+}
+
+static void playVoice(struct PhoneState* s, struct Voice* v, int32_t mix[BLOCK][2]) {
+	const struct Playing* const p = &s->sounds[(v->sound - 1) & (SOUNDS - 1)];
+	const struct Channel* const c = &p->channels[v->channel & 15];
+	int32_t const loud = v->velocity * (c->volume & 127) / 127 * (c->expression & 127) / 127;
+	int32_t gain = loud * loud / 127 * (p->volume & 127) / 100;
+	int32_t const was = v->level[0], was2 = v->level[1];
+	int32_t const left = c->pan & 64 ? 128 - (c->pan & 127) : 64, right = c->pan & 64 ? 64 : c->pan & 127;
+	int32_t out[BLOCK];
+	if (v->patch < 0) {
+		const struct Drum* const d = &kinds[(unsigned) (-1 - v->patch) % (sizeof(kinds) / sizeof(*kinds))];
+		uint32_t const own = steps[v->note & 127] >> 1, from = d->from ? hertz(d->from) : own * 3 / 2, to = d->to ? hertz(d->to) : own;
+		uint32_t const now = to + (uint32_t) (((uint64_t) (from - to) * (uint32_t) (v->level[1] >> 8)) >> 16);
+		step(&v->level[0], 0, 0, d->length * 3 / 2, 0, 0, 0);
+		step(&v->level[1], 0, 0, d->sweep * 3, 0, 0, 0);
+		gain = gain * d->loud / 100;
+		for (int i = 0; i < BLOCK; i++) {
+			v->phase[0] += now;
+			v->noise ^= v->noise << 13;
+			v->noise ^= v->noise >> 17;
+			v->noise ^= v->noise << 5;
+			int32_t n = (int16_t) v->noise;
+			for (int k = 0; k < d->thin; k++) {
+				int32_t const x = n;
+				n = (n - v->last[k]) / 2;
+				v->last[k] = x;
+			}
+			out[i] = (wave(v->phase[0]) * (100 - d->noise) + n * d->noise * (1 + d->thin / 2)) / 100;
+		}
+		if (v->level[0] < FULL / 800) {
+			v->sound = 0;
+		}
+	} else {
+		const struct Patch* const k = &patches[(unsigned) v->patch % (sizeof(patches) / sizeof(*patches))];
+		step(&v->level[0], v->rising & 1, k->attack, k->decay, k->sustain, k->release, v->stage);
+		step(&v->level[1], v->rising & 2, k->attack2, k->decay2, k->sustain2, k->release, v->stage);
+		v->rising &= ~((v->level[0] >= FULL ? 1 : 0) | (v->level[1] >= FULL ? 2 : 0));
+		int32_t const sway = k->vibrato && ++v->beats > SOUND_CLOCK / 4 ? wave((uint32_t) v->beats * (4294967295u / SOUND_CLOCK * 11 / 2)) * k->vibrato >> 14 : 0;
+		int32_t const pitch = (v->note & 127) * 256 + (((int32_t) (c->bend & 16383) - 8192) * (c->range & 31) >> 5) + sway;
+		int32_t const at = pitch < 0 ? 0 : pitch > 127 * 256 ? 127 * 256 : pitch;
+		uint32_t const base = v->hz ? hertz((uint32_t) v->hz & 0xFFFF) : (uint32_t) (((uint64_t) steps[at >> 8] * parts[at & 255]) >> 16);
+		uint32_t const carrier = (uint32_t) ((uint64_t) base * k->carrier / 2), modulator = (uint32_t) ((uint64_t) base * k->modulator / 2);
+		// (High notes are duller, as they'd fold back past half the sampling rate)
+		int32_t const high = at > 84 * 256 ? 256 - (at - 84 * 256) / 46 : 256;
+		int32_t const depth = k->depth * (high < 0 ? 0 : high) >> 8;
+		gain = gain * k->loud / 100;
+		for (int i = 0; i < BLOCK; i++) {
+			int32_t const level = (was2 + (v->level[1] - was2) / BLOCK * i) >> 9;
+			int32_t const m = (wave(v->phase[1] + (uint32_t) (v->last[0] * k->feedback) * 64) * level) >> 15;
+			v->last[0] = m;
+			out[i] = wave(v->phase[0] + (uint32_t) (m * depth) * 1024);
+			v->phase[0] += carrier;
+			v->phase[1] += modulator;
+		}
+		if (v->level[0] < FULL / 800 && !(v->rising & 1)) {
+			v->sound = 0;
+		}
+	}
+	int32_t const slope = (v->level[0] - was) / BLOCK;
+	for (int i = 0; i < BLOCK; i++) {
+		int32_t const y = (int32_t) (((int64_t) out[i] * ((was + slope * i) >> 8)) >> 16) * gain >> 7;
+		mix[i][0] += y * left >> 7;
+		mix[i][1] += y * right >> 7;
+	}
+}
+
+static void playRecording(struct Vm* vm, struct PhoneState* s, int sound, int32_t mix[BLOCK][2]) {
+	struct Playing* const p = &s->sounds[sound];
+	uint32_t count = 0;
+	const int16_t* const from = (const int16_t*) (const void*) arrayData(vm, p->data, &count);
+	uint32_t const by = (uint32_t) (((uint64_t) ((uint32_t) p->rate % 96001) << 16) / SOUND_HZ);
+	count /= 2;
+	for (int i = 0; i < BLOCK; i++) {
+		if (p->at >= count) {
+			ended(vm, s, sound);
+			if (!p->id || !count) {
+				p->id = 0;
+				return;
+			}
+		}
+		int32_t const a = from[p->at], b = p->at + 1 < count ? from[p->at + 1] : a;
+		int32_t const y = (a + (((b - a) * (int32_t) (p->fraction >> 1)) >> 15)) * (p->volume & 127) / 100;
+		mix[i][0] += y;
+		mix[i][1] += y;
+		uint32_t const next = p->fraction + by;
+		p->at += next >> 16;
+		p->fraction = next & 0xFFFF;
+	}
+}
+
+// The frame's sound, as far as the game got in it
+void soundFrame(struct Phone* phone) {
+	struct Vm* const vm = phone->vm;
+	struct PhoneState* const s = phone->state;
+	for (int block = 0; block < FRAME_SAMPLES / BLOCK; block++) {
+		int32_t mix[BLOCK][2] = { { 0 } };
+		for (int i = 0; i < SOUNDS; i++) {
+			struct Playing* const p = &s->sounds[i];
+			if (!p->id) {
+				continue;
+			}
+			if (p->recorded) {
+				playRecording(vm, s, i, mix);
+				continue;
+			}
+			uint32_t count = 0;
+			const struct SoundEvent* const e = eventsOf(vm, p, &count);
+			for (int most = 0; !p->ending && p->id && most < 4096; most++) {
+				if (p->at >= count || (e[p->at].time <= p->clock && e[p->at].status == TUNE_END)) {
+					if (!p->clock) {
+						p->loops = 1;   // (nothing in it: once is enough)
+					}
+					ended(vm, s, i);
+					break;
+				}
+				if (e[p->at].time > p->clock) {
+					break;
+				}
+				happen(s, i, &e[p->at++], true);
+			}
+			p->clock++;
+			if (p->ending) {
+				bool sounding = false;
+				for (int v = 0; v < VOICES && !sounding; v++) {
+					sounding = s->voices[v].sound == i + 1;
+				}
+				p->id = sounding ? p->id : 0;
+			}
+		}
+		for (int i = 0; i < VOICES; i++) {
+			if (s->voices[i].sound) {
+				playVoice(s, &s->voices[i], mix);
+			}
+		}
+		for (int i = 0; i < BLOCK; i++) {
+			for (int side = 0; side < 2; side++) {
+				// Straight up to three quarters, and bent into the rest
+				int32_t v = mix[i][side] >> 1;
+				int32_t const size = v < 0 ? -v : v;
+				if (size > 24576) {
+					int64_t const over = size - 24576;
+					int32_t const to = 24576 + (int32_t) (8191 * over / (over + 8191));
+					v = v < 0 ? -to : to;
+				}
+				phone->audio[block * BLOCK + i][side] = (int16_t) v;
+			}
+		}
+	}
+}
+
+// --- arq/Sound
+
+static struct Playing* playing(struct PhoneState* s, int id) {
+	struct Playing* const p = &s->sounds[id & (SOUNDS - 1)];
+	return id > 0 && p->id == id && !p->ending ? p : NULL;
+}
+
+static int32_t msOf(const struct Playing* p) {
+	return p->recorded ? (int32_t) ((uint64_t) p->at * 1000 / (p->rate > 0 ? (unsigned) p->rate : 1)) : (int32_t) ((uint64_t) p->clock * 1000 / SOUND_CLOCK);
+}
+
+// (data, recorded, rate, from ms, loops, volume): its number, 0 when too many play. loops is -1 for ever.
+NATIVE(soundStart) {
+	struct PhoneState* const s = phoneOf(vm)->state;
+	NOT_NULL(args[0]);
+	int n = -1;
+	for (int i = 0; i < SOUNDS; i++) {
+		if (!s->sounds[i].id) {
+			n = i;
+			break;
+		}
+		n = n < 0 && s->sounds[i].ending ? i : n;
+	}
+	if (n < 0) {
+		args[0] = 0;
+		return NATIVE_OK;
+	}
+	silence(s, n);
+	s->soundCount = (s->soundCount + 1) & 0xFFFFFF;
+	struct Playing* const p = &s->sounds[n];
+	*p = (struct Playing) { .id = (int32_t) (s->soundCount * SOUNDS + (unsigned) n + (s->soundCount ? 0 : SOUNDS)), .data = REF(0), .recorded = args[1] != 0,
+		.rate = args[2], .loops = args[4], .volume = args[5] };
+	int64_t const from = args[3] > 0 ? args[3] : 0;
+	if (p->recorded) {
+		p->at = (uint32_t) (from * p->rate / 1000);
+	} else {
+		seek(vm, s, n, (uint32_t) (from * SOUND_CLOCK / 1000));
+	}
+	args[0] = p->id;
+	return NATIVE_OK;
+}
+
+NATIVE(soundStop) {   // where it was, in ms, -1 when it had ended
+	struct PhoneState* const s = phoneOf(vm)->state;
+	struct Playing* const p = playing(s, args[0]);
+	args[0] = -1;
+	if (p) {
+		args[0] = msOf(p);
+		silence(s, (int) (p - s->sounds));
+		p->id = 0;
+	}
+	return NATIVE_OK;
+}
+
+NATIVE(soundAt) {
+	const struct Playing* const p = playing(phoneOf(vm)->state, args[0]);
+	args[0] = p ? msOf(p) : -1;
+	return NATIVE_OK;
+}
+
+NATIVE(soundVolume) {
+	struct Playing* const p = playing(phoneOf(vm)->state, args[0]);
+	if (p) {
+		p->volume = args[1] < 0 ? 0 : args[1] > 100 ? 100 : args[1];
+	}
+	return NATIVE_OK;
+}
+
+// (data, kind, about): what plays it, with whether it's a recording, its rate and its ms in about; null when it
+// isn't one this knows
+NATIVE(soundRead) {
+	NOT_NULL(args[0]);
+	NOT_NULL(args[2]);
+	uint32_t length = 0, room = 0;
+	const uint8_t* const data = arrayData(vm, REF(0), &length);
+	int32_t* const about = (int32_t*) (void*) arrayData(vm, REF(2), &room);
+	struct Tune tune;
+	bool const read = room >= 3 && readTune(data, length, (enum TuneKind) args[1], &tune);
+	args[0] = 0;
+	if (!read) {
+		return NATIVE_OK;
+	}
+	about[0] = tune.recorded;
+	about[1] = tune.rate;
+	about[2] = tune.ms;
+	vm->s->left -= (int32_t) (tune.size / 4);
+	Ref const made = newArray(vm, TYPE(T_BYTE, 1), tune.size < INT32_MAX ? (int32_t) tune.size : INT32_MAX);
+	if (made) {
+		memcpy(arrayData(vm, made, &length), tune.data, tune.size);
+	}
+	free(tune.data);
+	args[0] = (int32_t) made;
+	return made ? NATIVE_OK : NATIVE_THROW;
+}
+
+const struct NativeName soundNatives[] = {
+	{ "arq/Sound.start([BZIIII)I", soundStart },
+	{ "arq/Sound.stop(I)I", soundStop },
+	{ "arq/Sound.at(I)I", soundAt },
+	{ "arq/Sound.volume(II)V", soundVolume },
+	{ "arq/Sound.read([BI[I)[B", soundRead },
+	{ NULL, NULL },
+};

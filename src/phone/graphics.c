@@ -15,22 +15,13 @@
 #define REF(n) ((Ref) args[n])
 #define NOT_NULL(ref) do { if (!(ref)) return throwNew(vm, "java/lang/NullPointerException", NULL); } while (0)
 
-struct Surface {
-	uint32_t* pixels;
-	int64_t width;
-	int64_t x0, y0, x1, y1;     // the clip, inside the picture
-	int64_t tx, ty;
-	uint32_t color;
-	bool dotted;
-};
-
 // The time drawing takes, in the machine's units
-static void pay(struct Vm* vm, int64_t pixels) { vm->s->left -= 16 + (int32_t) (pixels >> 3); }
+void payDrawing(struct Vm* vm, int64_t pixels) { vm->s->left -= 16 + (int32_t) (pixels >> 3); }
 
 static int64_t least(int64_t a, int64_t b) { return a < b ? a : b; }
 static int64_t most(int64_t a, int64_t b) { return a > b ? a : b; }
 
-static bool surfaceOf(const struct Vm* vm, Ref g, struct Surface* s) {
+bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s) {
 	const struct Phone* const p = phoneOf(vm);
 	#define FIELD(name) ((int32_t) get32(vm, g + p->graphics.name))
 	uint32_t length = 0;
@@ -41,6 +32,7 @@ static bool surfaceOf(const struct Vm* vm, Ref g, struct Surface* s) {
 		return false;
 	}
 	s->width = width;
+	s->height = height;
 	s->x0 = most(FIELD(x0), 0);
 	s->y0 = most(FIELD(y0), 0);
 	s->x1 = least(FIELD(x1), width);
@@ -76,7 +68,7 @@ static inline uint32_t blend(uint32_t d, uint32_t s) {
 	#undef PART
 }
 
-static void span(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint32_t color) {
+void drawSpan(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint32_t color) {
 	from = most(from, s->x0);
 	to = least(to, s->x1);
 	if (y < s->y0 || y >= s->y1 || from >= to) {
@@ -96,7 +88,7 @@ static void span(const struct Surface* s, int64_t from, int64_t to, int64_t y, u
 
 static void rectangle(const struct Surface* s, int64_t x, int64_t y, int64_t w, int64_t h) {
 	for (int64_t row = most(y, s->y0), end = least(y + h, s->y1); row < end; row++) {
-		span(s, x, x + w, row, s->color);
+		drawSpan(s, x, x + w, row, s->color);
 	}
 }
 
@@ -108,7 +100,7 @@ static int64_t clipped(const struct Surface* s, int64_t w, int64_t h) {
 NATIVE(fillRect) {
 	struct Surface s;
 	if (args[3] > 0 && args[4] > 0 && surfaceOf(vm, REF(0), &s)) {
-		pay(vm, clipped(&s, args[3], args[4]));
+		payDrawing(vm, clipped(&s, args[3], args[4]));
 		rectangle(&s, args[1] + s.tx, args[2] + s.ty, args[3], args[4]);
 	}
 	return NATIVE_OK;
@@ -125,11 +117,11 @@ static void line(const struct Surface* s, int64_t x0, int64_t y0, int64_t x1, in
 	bool const steep = llabs(dy) > llabs(dx);
 	int64_t const n = steep ? llabs(dy) : llabs(dx);
 	if (!n) {
-		span(s, x0, x0 + 1, y0, s->color);
+		drawSpan(s, x0, x0 + 1, y0, s->color);
 		return;
 	}
 	if (!dy && !s->dotted) {
-		span(s, least(x0, x1), most(x0, x1) + 1, y0, s->color);
+		drawSpan(s, least(x0, x1), most(x0, x1) + 1, y0, s->color);
 		return;
 	}
 	// Only the steps that are inside the clip along the longer way
@@ -142,7 +134,7 @@ static void line(const struct Surface* s, int64_t x0, int64_t y0, int64_t x1, in
 		}
 		int64_t const x = steep ? x0 + nearest(dx * i, n) : x0 + way * i;
 		int64_t const y = steep ? y0 + way * i : y0 + nearest(dy * i, n);
-		span(s, x, x + 1, y, s->color);
+		drawSpan(s, x, x + 1, y, s->color);
 	}
 }
 
@@ -150,7 +142,7 @@ static void line(const struct Surface* s, int64_t x0, int64_t y0, int64_t x1, in
 NATIVE(drawLine) {
 	struct Surface s;
 	if (surfaceOf(vm, REF(0), &s)) {
-		pay(vm, 4 * least(most(llabs((int64_t) args[3] - args[1]), llabs((int64_t) args[4] - args[2])), s.width));
+		payDrawing(vm, 4 * least(most(llabs((int64_t) args[3] - args[1]), llabs((int64_t) args[4] - args[2])), s.width));
 		line(&s, args[1] + s.tx, args[2] + s.ty, args[3] + s.tx, args[4] + s.ty);
 	}
 	return NATIVE_OK;
@@ -162,7 +154,7 @@ NATIVE(drawRect) {
 	int64_t const w = args[3], h = args[4];
 	if (w >= 0 && h >= 0 && surfaceOf(vm, REF(0), &s)) {
 		int64_t const x = args[1] + s.tx, y = args[2] + s.ty;
-		pay(vm, 8 * (least(w, s.width) + least(h, s.y1)));
+		payDrawing(vm, 8 * (least(w, s.width) + least(h, s.y1)));
 		line(&s, x, y, x + w, y);
 		if (h) {
 			line(&s, x, y + h, x + w, y + h);
@@ -220,18 +212,18 @@ static void round_(const struct Surface* s, int64_t x, int64_t y, int64_t w, int
 	for (int64_t row = most(0, s->y0 - y), end = least(h, s->y1 - y); row < end; row++) {
 		int64_t const in = inset(h, aw, ah, row);
 		if (fill) {
-			span(s, x + in, x + w - in, y + row, s->color);
+			drawSpan(s, x + in, x + w - in, y + row, s->color);
 			continue;
 		}
 		if (row == 0 || row == h - 1) {
-			span(s, x + in, x + w - in, y + row, s->color);
+			drawSpan(s, x + in, x + w - in, y + row, s->color);
 			continue;
 		}
 		// From this row's end to where the next one out begins
 		int64_t const beyond = most(inset(h, aw, ah, row - 1), inset(h, aw, ah, row + 1));
 		int64_t const to = least(most(beyond, in + 1), (w + 1) / 2);
-		span(s, x + in, x + to, y + row, s->color);
-		span(s, most(x + w - to, x + to), x + w - in, y + row, s->color);
+		drawSpan(s, x + in, x + to, y + row, s->color);
+		drawSpan(s, most(x + w - to, x + to), x + w - in, y + row, s->color);
 	}
 }
 
@@ -241,7 +233,7 @@ NATIVE(roundRect) {
 	bool const fill = args[7];
 	int64_t const more = !fill;
 	if (args[3] >= 0 && args[4] >= 0 && surfaceOf(vm, REF(0), &s)) {
-		pay(vm, clipped(&s, args[3], args[4]));
+		payDrawing(vm, clipped(&s, args[3], args[4]));
 		round_(&s, args[1] + s.tx, args[2] + s.ty, args[3] + more, args[4] + more, llabs((int64_t) args[5]), llabs((int64_t) args[6]), fill);
 	}
 	return NATIVE_OK;
@@ -257,7 +249,7 @@ NATIVE(arc) {
 		return NATIVE_OK;
 	}
 	int64_t const x = args[1] + s.tx, y = args[2] + s.ty;
-	pay(vm, 2 * clipped(&s, w, h));
+	payDrawing(vm, 2 * clipped(&s, w, h));
 	if (length >= 360 || length <= -360) {
 		round_(&s, x, y, w, h, w, h, fill);
 		return NATIVE_OK;
@@ -281,7 +273,7 @@ NATIVE(arc) {
 			double const u = (double) (2 * i + 1 - w) / (double) w;
 			bool const afterA = ax * v - ay * u >= -1e-9, beforeB = u * by - v * bx >= -1e-9;
 			if (length <= 180 ? afterA && beforeB && (length < 180 || afterA) : afterA || beforeB) {
-				span(&s, x + i, x + i + 1, y + row, s.color);
+				drawSpan(&s, x + i, x + i + 1, y + row, s.color);
 			}
 		}
 	}
@@ -320,11 +312,11 @@ NATIVE(fillTriangle) {
 			right = most(right, exact);
 		}
 		if (left <= right) {
-			span(&s, left, right + 1, row, s.color);
+			drawSpan(&s, left, right + 1, row, s.color);
 			drawn += most(least(right, s.x1) - most(left, s.x0), 0);
 		}
 	}
-	pay(vm, drawn);
+	payDrawing(vm, drawn);
 	return NATIVE_OK;
 }
 
@@ -338,7 +330,7 @@ static const struct Turn { int8_t u0, v0, ux, vx, uy, vy; } turns[8] = {   // (u
 };
 
 // w by h dots of the source from sx, sy (inside it) to x, y
-static void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t sx, int64_t sy, int64_t w, int64_t h, int turn, int64_t x,
+void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t sx, int64_t sy, int64_t w, int64_t h, int turn, int64_t x,
 	int64_t y, bool opaque) {
 	const struct Turn* const t = &turns[turn & 7];
 	int64_t const dw = turn & 4 ? h : w, dh = turn & 4 ? w : h;
@@ -372,7 +364,7 @@ NATIVE(drawPixels) {
 	int64_t const width = args[2], height = args[3], sx = args[5], sy = args[6], w = args[7], h = args[8];
 	if (width > 0 && height > 0 && width * height <= length && sx >= 0 && sy >= 0 && w > 0 && h > 0 && sx + w <= width && sy + h <= height &&
 		surfaceOf(vm, REF(0), &s)) {
-		pay(vm, args[9] & 4 ? clipped(&s, h, w) : clipped(&s, w, h));
+		payDrawing(vm, args[9] & 4 ? clipped(&s, h, w) : clipped(&s, w, h));
 		blit(&s, from, width, sx, sy, w, h, args[9], args[10] + s.tx, args[11] + s.ty, !args[4]);
 	}
 	return NATIVE_OK;
@@ -395,7 +387,7 @@ NATIVE(drawRgb) {
 	}
 	if (surfaceOf(vm, REF(0), &s)) {
 		int64_t const x = args[4] + s.tx, y = args[5] + s.ty;
-		pay(vm, clipped(&s, w, h));
+		payDrawing(vm, clipped(&s, w, h));
 		int64_t const i0 = most(0, s.x0 - x), i1 = least(w, s.x1 - x);
 		for (int64_t j = most(0, s.y0 - y), end = least(h, s.y1 - y); j < end && i0 < i1; j++) {
 			uint32_t* const to = s.pixels + (y + j) * s.width + x;
@@ -413,11 +405,10 @@ NATIVE(copyArea) {
 	struct Surface s;
 	int64_t const sx = args[1], sy = args[2], w = args[3], h = args[4], x = args[5], y = args[6];
 	if (w > 0 && h > 0 && surfaceOf(vm, REF(0), &s)) {
-		int64_t const height = (int32_t) get32(vm, REF(0) + phoneOf(vm)->graphics.height);
-		if (sx < 0 || sy < 0 || sx + w > s.width || sy + h > height) {
+		if (sx < 0 || sy < 0 || sx + w > s.width || sy + h > s.height) {
 			return throwNew(vm, "java/lang/IllegalArgumentException", NULL);
 		}
-		pay(vm, clipped(&s, w, h));
+		payDrawing(vm, clipped(&s, w, h));
 		int64_t const i0 = most(0, s.x0 - x), i1 = least(w, s.x1 - x), j0 = most(0, s.y0 - y), j1 = least(h, s.y1 - y);
 		for (int64_t n = 0; n < j1 - j0 && i0 < i1; n++) {
 			int64_t const j = y > sy ? j1 - 1 - n : j0 + n;   // (the rows it hasn't written over yet)
@@ -455,7 +446,7 @@ NATIVE(drawText) {
 				}
 			}
 		}
-		pay(vm, 4 * g->w * g->h);
+		payDrawing(vm, 4 * g->w * g->h);
 		x += g->advance;
 	}
 	if (font & 4) {
@@ -505,7 +496,7 @@ NATIVE(decode) {
 	Ref const made = newArray(vm, TYPE(T_INT, 1), width * height);
 	if (made) {
 		memcpy(arrayData(vm, made, &length), pixels, (size_t) width * (size_t) height * sizeof(*pixels));
-		pay(vm, 16ll * width * height);
+		payDrawing(vm, 16ll * width * height);
 	}
 	free(pixels);
 	args[0] = (int32_t) made;
@@ -530,7 +521,7 @@ NATIVE(flush) {
 	for (int64_t j = 0; j < h && w > 0; j++) {
 		memcpy(p->screen + (y + j) * p->width + x, from + (sy + j) * width + sx, (size_t) w * sizeof(*from));
 	}
-	pay(vm, most(w, 0) * most(h, 0));
+	payDrawing(vm, most(w, 0) * most(h, 0));
 	return NATIVE_OK;
 }
 

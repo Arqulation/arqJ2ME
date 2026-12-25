@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { EVENT_NONE, EVENT_PRESS, EVENT_RELEASE, EVENT_REPEAT, EVENT_TOUCH, EVENT_DRAG, EVENT_LIFT, EVENT_TYPED };
 enum { REPEAT_FIRST = 30, REPEAT_NEXT = 6 };   // frames a key is held before it repeats, and between repeats
 
 #define NATIVE(name) static enum NativeDone name(struct Vm* vm, int32_t* args)
@@ -27,10 +26,10 @@ static void unpark(struct Vm* vm) {
 	s->parked = 0;
 }
 
-static void post(struct Vm* vm, int type, int a, int b) {
+void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b) {
 	struct PhoneState* const s = phoneOf(vm)->state;
 	if (s->eventCount < EVENTS) {
-		s->events[(s->eventAt + s->eventCount++) % EVENTS] = (struct PhoneEvent) { type, a, b };
+		s->events[(s->eventAt + s->eventCount++) % EVENTS] = (struct PhoneEvent) { (int32_t) type, a, b };
 	}
 	unpark(vm);
 }
@@ -45,7 +44,7 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 	for (int key = 0; key < PHONE_KEYS; key++) {
 		uint32_t const bit = 1u << key;
 		if ((input->keys ^ s->keys) & bit) {
-			post(vm, input->keys & bit ? EVENT_PRESS : EVENT_RELEASE, key, 0);
+			phonePost(vm, input->keys & bit ? EVENT_PRESS : EVENT_RELEASE, key, 0);
 			if (input->keys & bit) {
 				s->repeatKey = key;
 				s->repeatIn = REPEAT_FIRST;
@@ -54,13 +53,13 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 	}
 	s->keys = input->keys;
 	if (s->keys >> (s->repeatKey & 31) & 1 && --s->repeatIn <= 0) {
-		post(vm, EVENT_REPEAT, s->repeatKey, 0);
+		phonePost(vm, EVENT_REPEAT, s->repeatKey, 0);
 		s->repeatIn = REPEAT_NEXT;
 	}
 	if (input->touching != (s->touching != 0)) {
-		post(vm, input->touching ? EVENT_TOUCH : EVENT_LIFT, input->touching ? input->touchX : s->touchX, input->touching ? input->touchY : s->touchY);
+		phonePost(vm, input->touching ? EVENT_TOUCH : EVENT_LIFT, input->touching ? input->touchX : s->touchX, input->touching ? input->touchY : s->touchY);
 	} else if (input->touching && (input->touchX != s->touchX || input->touchY != s->touchY)) {
-		post(vm, EVENT_DRAG, input->touchX, input->touchY);
+		phonePost(vm, EVENT_DRAG, input->touchX, input->touchY);
 	}
 	s->touching = input->touching;
 	if (input->touching) {
@@ -68,10 +67,11 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 		s->touchY = input->touchY;
 	}
 	for (int i = 0; i < TYPED && input->typed[i]; i++) {
-		post(vm, EVENT_TYPED, input->typed[i], 0);
+		phonePost(vm, EVENT_TYPED, input->typed[i], 0);
 	}
 	s->vibrate -= s->vibrate > 0;
 	vmFrame(vm, budget);
+	soundFrame(phone);
 }
 
 // --- arq/Phone
@@ -183,10 +183,11 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	for (char* c = main; *c; c++) {
 		*c = *c == '.' ? '/' : *c;
 	}
-	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, NULL };
+	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, soundNatives, nokiaNatives, NULL };
 	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize,
 		.startMs = config->startMs, .main = main, .natives = natives, .user = phone, .print = config->print, .log = config->log,
 		.printUser = config->user, .deviceSize = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t) };
+	soundTables();
 	phone->package = config->package;
 	phone->fonts = fontsOpen(config->width, config->height);
 	phone->vm = phone->fonts ? vmOpen(&vm, error, errorSize) : NULL;

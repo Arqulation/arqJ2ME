@@ -1,0 +1,444 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// Sound files into what sound.c plays: MIDI files (RP-001), MIDP's tone sequences, Nokia's ringing tones and
+// WAVE files. Nothing in them is trusted.
+
+#include "phone/phone.h"
+
+#include <stdlib.h>
+
+enum { MOST_EVENTS = 1 << 18, TRACKS = 64 };
+
+struct Writer { struct SoundEvent* events; size_t count, room; bool failed; };
+
+static void put(struct Writer* w, uint64_t time, int status, int a, int b) {
+	if (w->count == w->room) {
+		size_t const room = w->room ? w->room * 2 : 512;
+		struct SoundEvent* const more = room <= MOST_EVENTS ? realloc(w->events, room * sizeof(*more)) : NULL;
+		if (!more) {
+			w->failed = true;
+			return;
+		}
+		w->events = more;
+		w->room = room;
+	}
+	w->events[w->count++] = (struct SoundEvent) { time < 0xFFFFFFFF ? (uint32_t) time : 0xFFFFFFFF, (uint8_t) status, (uint8_t) a, (uint8_t) b, 0 };
+}
+
+static bool finish(struct Writer* w, uint64_t end, struct Tune* tune) {
+	if (w->count == w->room) {
+		w->count -= w->count > 0;   // (room for the end)
+	}
+	put(w, end, TUNE_END, 0, 0);
+	if (!w->events || (w->failed && w->count < 2)) {
+		free(w->events);
+		return false;
+	}
+	*tune = (struct Tune) { .data = (uint8_t*) w->events, .size = w->count * sizeof(*w->events), .rate = SOUND_CLOCK,
+		.ms = (int32_t) (end * 1000 / SOUND_CLOCK) };
+	return true;
+}
+
+static uint32_t big(const uint8_t* p, int bytes) {
+	uint32_t v = 0;
+	for (int i = 0; i < bytes; i++) {
+		v = v << 8 | p[i];
+	}
+	return v;
+}
+
+// --- MIDI
+
+struct Track { const uint8_t* at; const uint8_t* end; uint64_t tick; int status; };
+
+static uint32_t variable(struct Track* t) {
+	uint32_t v = 0;
+	for (int i = 0; i < 4 && t->at < t->end; i++) {
+		uint8_t const b = *t->at++;
+		v = v << 7 | (b & 127);
+		if (!(b & 128)) {
+			break;
+		}
+	}
+	return v;
+}
+
+static bool readMidi(const uint8_t* data, size_t size, struct Tune* tune) {
+	struct Track tracks[TRACKS];
+	int count = 0;
+	size_t at = 8 + (size_t) big(data + 4, 4);
+	int const division = (int) big(data + 12, 2);
+	while (at <= size && size - at >= 8 && count < TRACKS) {
+		size_t const says = big(data + at + 4, 4), has = says < size - at - 8 ? says : size - at - 8;
+		if (!memcmp(data + at, "MTrk", 4)) {
+			struct Track t = { data + at + 8, data + at + 8 + has, 0, 0 };
+			t.tick = variable(&t);
+			tracks[count++] = t;
+		}
+		at += 8 + has;
+	}
+	// Time in millionths of a second times ticks a beat, so nothing's rounded as it goes
+	bool const frames = division & 0x8000;
+	uint64_t const per = frames ? (uint64_t) (256 - (division >> 8)) * (uint64_t) ((division & 255) ? division & 255 : 1) : (uint64_t) (division ? division : 96);
+	uint64_t tempo = frames ? 1000000 : 500000, now = 0, tick = 0;
+	struct Writer w = { 0 };
+	#define CLOCK(time) ((time) / per * SOUND_CLOCK / 1000000 + (time) / per * SOUND_CLOCK % 1000000 / 500000)
+	for (;;) {
+		struct Track* t = NULL;
+		for (int i = 0; i < count; i++) {
+			if (tracks[i].at < tracks[i].end && (!t || tracks[i].tick < t->tick)) {
+				t = &tracks[i];
+			}
+		}
+		if (!t || w.failed) {
+			break;
+		}
+		uint64_t const gone = t->tick - tick;
+		now += (gone < 1 << 28 ? gone : 1 << 28) * tempo;
+		tick = t->tick;
+		if (CLOCK(now) > (uint64_t) SOUND_CLOCK * 3600 * 4) {
+			break;
+		}
+		int status = *t->at;
+		if (status & 128) {
+			t->at++;
+		} else {
+			status = t->status;
+		}
+		if (status == 0xFF) {
+			int const kind = t->at < t->end ? *t->at++ : 0x2F;
+			uint32_t length = variable(t);
+			length = length < (size_t) (t->end - t->at) ? length : (uint32_t) (t->end - t->at);
+			if (kind == 0x51 && length >= 3 && !frames) {
+				tempo = big(t->at, 3);
+			}
+			t->at = kind == 0x2F ? t->end : t->at + length;
+		} else if (status == 0xF0 || status == 0xF7) {
+			uint32_t const length = variable(t);
+			t->at += length < (size_t) (t->end - t->at) ? length : (size_t) (t->end - t->at);
+		} else if (status >= 0x80 && status < 0xF0) {
+			int const needs = status >> 4 == 12 || status >> 4 == 13 ? 1 : 2;
+			t->status = status;
+			if (t->end - t->at < needs) {
+				t->at = t->end;
+				continue;
+			}
+			if (status >> 4 != 10 && status >> 4 != 13) {
+				put(&w, CLOCK(now), status, t->at[0] & 127, needs == 2 ? t->at[1] & 127 : 0);
+			}
+			t->at += needs;
+		} else {
+			t->at = t->end;   // (not a MIDI file's any more)
+			continue;
+		}
+		if (t->at < t->end) {
+			t->tick += variable(t);
+		}
+	}
+	return finish(&w, CLOCK(now), tune);
+	#undef CLOCK
+}
+
+// --- MIDP's tone sequences (javax.microedition.media.control.ToneControl)
+
+enum { SILENCE = -1, VERSION = -2, TEMPO = -3, RESOLUTION = -4, BLOCK_START = -5, BLOCK_END = -6, PLAY_BLOCK = -7, SET_VOLUME = -8, REPEAT = -9 };
+
+struct Tones { const int8_t* data; size_t size; size_t blocks[128]; uint64_t clock; uint64_t tempo, resolution; int volume; struct Writer w; };
+
+static bool playTones(struct Tones* t, size_t at, int inside, int depth) {
+	int times = 1;
+	for (; at + 1 < t->size; at += 2) {
+		int const what = t->data[at], value = t->data[at + 1];
+		if (t->w.failed || t->clock > (uint64_t) 1 << 40) {
+			return false;
+		}
+		if (what >= SILENCE) {
+			if (value < 1) {
+				return false;
+			}
+			for (; times > 0; times--) {
+				// A whole note is four beats of tempo * 4 a minute; time's in 2^-20 of the clock
+				uint64_t const long_ = ((uint64_t) value * 60 * SOUND_CLOCK << 20) / (t->resolution * t->tempo);
+				if (what >= 0) {
+					put(&t->w, t->clock >> 20, 0x90, what, t->volume * 127 / 100);
+					put(&t->w, (t->clock + long_) >> 20, 0x80, what, 0);
+				}
+				t->clock += long_;
+			}
+			times = 1;
+		} else if (what == REPEAT) {
+			if (value < 2) {
+				return false;
+			}
+			times = value;
+		} else if (what == SET_VOLUME) {
+			if (value < 0 || value > 100) {
+				return false;
+			}
+			t->volume = value;
+		} else if (what == PLAY_BLOCK) {
+			if (value < 0 || !t->blocks[value] || depth > 8 || !playTones(t, t->blocks[value], value, depth + 1)) {
+				return false;
+			}
+		} else if (what == BLOCK_END) {
+			return value == inside;
+		} else if (what == BLOCK_START) {
+			if (inside >= 0 || value < 0) {
+				return false;
+			}
+			t->blocks[value] = at + 2;
+			do {
+				at += 2;
+			} while (at + 1 < t->size && !(t->data[at] == BLOCK_END && t->data[at + 1] == value));
+			if (at + 1 >= t->size) {
+				return false;
+			}
+		} else {
+			return false;
+		}
+	}
+	return inside < 0;
+}
+
+static bool readTones(const uint8_t* data, size_t size, struct Tune* tune) {
+	struct Tones t = { .data = (const int8_t*) data, .size = size & ~(size_t) 1, .tempo = 30, .resolution = 64, .volume = 100 };
+	size_t at = 2;
+	if (size < 4 || (size & 1) || t.data[0] != VERSION || t.data[1] != 1) {
+		return false;
+	}
+	if (t.data[at] == TEMPO) {
+		if (t.data[at + 1] < 5) {
+			return false;
+		}
+		t.tempo = (uint64_t) t.data[at + 1];
+		at += 2;
+	}
+	if (at + 1 < t.size && t.data[at] == RESOLUTION) {
+		if (t.data[at + 1] < 1) {
+			return false;
+		}
+		t.resolution = (uint64_t) t.data[at + 1];
+		at += 2;
+	}
+	put(&t.w, 0, 0xC0, 0, 1);
+	if (!playTones(&t, at, -1, 0)) {
+		free(t.w.events);
+		return false;
+	}
+	return finish(&t.w, t.clock >> 20, tune);
+}
+
+// --- Nokia's ringing tones (Smart Messaging, the ringing tone programming language): fields of bits, one after the other
+
+struct Bits { const uint8_t* data; size_t size, at; };   // at and size in bits
+
+static unsigned bits(struct Bits* b, int count) {
+	unsigned v = 0;
+	for (int i = 0; i < count; i++, b->at++) {
+		v = v << 1 | (b->at < b->size ? b->data[b->at >> 3] >> (7 - (b->at & 7)) & 1 : 0);
+	}
+	return v;
+}
+
+struct Ringing { struct Writer w; uint64_t clock; unsigned tempo, octave, style, volume; };
+
+static void ringingPattern(struct Ringing* r, struct Bits* b, unsigned length) {
+	static const uint16_t tempos[32] = { 25, 28, 31, 35, 40, 45, 50, 56, 63, 70, 80, 90, 100, 112, 125, 140, 160, 180, 200, 225, 250, 285, 320, 355, 400, 450, 500, 565,
+		635, 715, 800, 900 };
+	static const uint8_t lengths[4][2] = { { 1, 1 }, { 3, 2 }, { 7, 4 }, { 2, 3 } };   // plain, dotted, double dotted, two thirds
+	while (length-- && b->at < b->size && !r->w.failed) {
+		switch (bits(b, 3)) {
+		case 1: {
+			unsigned const note = bits(b, 4), part = bits(b, 3), more = bits(b, 2);
+			uint64_t const whole = ((uint64_t) 240 * SOUND_CLOCK << 20) / r->tempo;
+			uint64_t const lasts = (whole >> (part < 6 ? part : 5)) * lengths[more][0] / lengths[more][1];
+			if (note && note < 13) {
+				// Natural notes have a rest before the next, staccato ones a long one
+				uint64_t const sounds = r->style == 1 ? lasts : r->style == 2 ? lasts / 2 : lasts - lasts / 16;
+				int const key = (int) (57 + 12 * r->octave + 2 + note);   // (the first scale's A is 440 Hz)
+				put(&r->w, r->clock >> 20, 0x90, key, (int) (r->volume * 8 + 7));
+				put(&r->w, (r->clock + sounds) >> 20, 0x80, key, 0);
+			}
+			r->clock += lasts;
+			break;
+		}
+		case 2: r->octave = bits(b, 2); break;
+		case 3: r->style = bits(b, 2); break;
+		case 4: r->tempo = tempos[bits(b, 5)]; break;
+		case 5: r->volume = bits(b, 4); break;
+		default: return;
+		}
+	}
+}
+
+static bool readRinging(const uint8_t* data, size_t size, struct Tune* tune) {
+	struct Bits b = { data, size * 8, 0 };
+	struct Ringing r = { .tempo = 63, .octave = 1, .volume = 7 };
+	put(&r.w, 0, 0xC0, 0, 1);
+	bool sound = false;
+	for (unsigned commands = bits(&b, 8); commands && b.at < b.size; commands--) {
+		unsigned const command = bits(&b, 7);
+		if (command == 0x25 || command == 0x22) {   // ringing tone programming; Unicode
+			b.at = (b.at + 7) & ~(size_t) 7;
+			continue;
+		}
+		if (command != 0x1D) {
+			break;
+		}
+		sound = true;
+		unsigned const kind = bits(&b, 3);
+		if (kind == 1) {
+			b.at += bits(&b, 4) * 8;   // its name
+		} else if (kind != 2) {
+			break;
+		}
+		size_t patterns[4] = { 0 };
+		unsigned sizes[4] = { 0 };
+		for (unsigned count = bits(&b, 8); count && b.at < b.size && !r.w.failed; count--) {
+			if (bits(&b, 3)) {
+				break;
+			}
+			unsigned const id = bits(&b, 2), loops = bits(&b, 4), length = bits(&b, 8);
+			if (length) {
+				patterns[id] = b.at;
+				sizes[id] = length;
+			} else if (!patterns[id]) {
+				break;
+			}
+			size_t after = b.at;
+			for (unsigned i = 0; i <= (loops < 15 ? loops : 0); i++) {
+				struct Bits again = { data, size * 8, patterns[id] };
+				ringingPattern(&r, &again, sizes[id]);
+				after = length ? again.at : after;
+			}
+			b.at = after;
+		}
+		break;
+	}
+	if (!sound || r.w.count < 2) {
+		free(r.w.events);
+		return false;
+	}
+	return finish(&r.w, r.clock >> 20, tune);
+}
+
+// --- WAVE
+
+static unsigned little(const uint8_t* p, int bytes) {
+	unsigned v = 0;
+	for (int i = bytes - 1; i >= 0; i--) {
+		v = v << 8 | p[i];
+	}
+	return v;
+}
+
+static int16_t companded(uint8_t v, bool muLaw) {
+	if (muLaw) {
+		v = (uint8_t) ~v;
+		int const s = (((v & 15) << 3) + 132) << (v >> 4 & 7);
+		return (int16_t) (v & 128 ? 132 - s : s - 132);
+	}
+	v ^= 0x55;
+	int const part = v >> 4 & 7, s = part ? (((v & 15) << 4) + 264) << (part - 1) : ((v & 15) << 4) + 8;
+	return (int16_t) (v & 128 ? s : -s);
+}
+
+static int adpcm(int code, int* value, int* index) {   // IMA's
+	static const int16_t sizes[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+		157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+		2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
+		24623, 27086, 29794, 32767 };
+	static const int8_t moves[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+	int const size = sizes[*index];
+	int const by = (size >> 3) + (code & 1 ? size >> 2 : 0) + (code & 2 ? size >> 1 : 0) + (code & 4 ? size : 0);
+	*value += code & 8 ? -by : by;
+	*value = *value < -32768 ? -32768 : *value > 32767 ? 32767 : *value;
+	*index += moves[code & 7];
+	*index = *index < 0 ? 0 : *index > 88 ? 88 : *index;
+	return *value;
+}
+
+static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
+	const uint8_t* format = NULL;
+	const uint8_t* sound = NULL;
+	size_t length = 0;
+	for (size_t at = 12; at <= size && size - at >= 8;) {
+		size_t const says = little(data + at + 4, 4), has = says < size - at - 8 ? says : size - at - 8;
+		if (!memcmp(data + at, "fmt ", 4) && has >= 16) {
+			format = data + at + 8;
+		} else if (!memcmp(data + at, "data", 4)) {
+			sound = data + at + 8;
+			length = has;
+			break;
+		}
+		at += 8 + has + (has & 1);
+	}
+	if (!format || !sound) {
+		return false;
+	}
+	unsigned const kind = little(format, 2), channels = little(format + 2, 2), rate = little(format + 4, 4), block = little(format + 12, 2),
+		width = little(format + 14, 2);
+	if (!channels || channels > 2 || rate < 1000 || rate > 96000 || length > 1 << 25) {
+		return false;
+	}
+	int16_t* const out = malloc(length * 4 + 16);
+	size_t count = 0;
+	if (!out) {
+		return false;
+	}
+	if (kind == 17 && width == 4 && block > 4 * channels) {
+		for (size_t at = 0; at < length; at += block) {
+			size_t const has = length - at < block ? length - at : block, first = count;
+			for (unsigned c = 0; c < channels && has > 4 * channels; c++) {
+				const uint8_t* const p = sound + at + 4 * c;
+				int value = (int16_t) little(p, 2), index = p[2] > 88 ? 88 : p[2];
+				size_t n = first;
+				out[n] = (int16_t) (c ? (out[n] + value) / 2 : value);
+				n++;
+				// (Stereo has eight samples of one side and then eight of the other)
+				for (size_t i = 4 * channels + 4 * c; i < has; i += 4 * channels) {
+					for (size_t k = i; k < i + 4 && k < has; k++) {
+						int const low = adpcm(sound[at + k] & 15, &value, &index), high = adpcm(sound[at + k] >> 4, &value, &index);
+						out[n] = (int16_t) (c ? (out[n] + low) / 2 : low);
+						out[n + 1] = (int16_t) (c ? (out[n + 1] + high) / 2 : high);
+						n += 2;
+					}
+				}
+				count = c && n < count ? count : n;
+			}
+		}
+	} else if ((kind == 1 && (width == 8 || width == 16)) || ((kind == 6 || kind == 7) && width == 8)) {
+		size_t const each = width / 8 * channels;
+		for (size_t at = 0; at + each <= length; at += each) {
+			int sum = 0;
+			for (unsigned c = 0; c < channels; c++) {
+				const uint8_t* const p = sound + at + c * width / 8;
+				sum += kind != 1 ? companded(*p, kind == 7) : width == 8 ? (*p - 128) * 256 : (int16_t) little(p, 2);
+			}
+			out[count++] = (int16_t) (sum / (int) channels);
+		}
+	} else {
+		free(out);
+		return false;
+	}
+	*tune = (struct Tune) { .data = (uint8_t*) out, .size = count * 2, .recorded = true, .rate = (int32_t) rate, .ms = (int32_t) ((uint64_t) count * 1000 / rate) };
+	return true;
+}
+
+bool readTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune) {
+	if (kind == TUNE_TONES) {
+		return readTones(data, size, tune);
+	}
+	if (size >= 14 && !memcmp(data, "MThd", 4)) {
+		return readMidi(data, size, tune);
+	}
+	if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WAVE", 4)) {
+		return readWave(data, size, tune);
+	}
+	if (size >= 4 && data[0] == 0xFE && data[1] == 1) {
+		return readTones(data, size, tune);
+	}
+	return size >= 4 && data[0] < 8 && readRinging(data, size, tune);
+}
