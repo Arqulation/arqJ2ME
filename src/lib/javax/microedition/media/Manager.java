@@ -42,13 +42,18 @@ public final class Manager {
         if (locator.equals(TONE_DEVICE_LOCATOR) || locator.equals(MIDI_DEVICE_LOCATOR)) {
             return new SoundPlayer(null, locator.equals(TONE_DEVICE_LOCATOR) ? "audio/x-tone-seq" : "audio/midi");
         }
-        if (locator.startsWith("resource:")) {
-            String name = locator.substring(9);
+        // (some phones took a file's bare path)
+        boolean bare = locator.indexOf(':') < 0;
+        if (bare || locator.startsWith("resource:")) {
+            String name = bare ? locator : locator.substring(9);
             while (name.startsWith("/")) {
                 name = name.substring(1);
             }
             InputStream in = Resource.open(name);
             if (in == null) {
+                if (bare) {
+                    throw new MediaException(locator);
+                }
                 throw new IOException(locator);
             }
             return createPlayer(in, null);

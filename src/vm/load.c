@@ -237,7 +237,8 @@ static bool openJar(struct Vm* vm, const uint8_t* data, size_t size, bool librar
 			vmLog(vm, "%s in the .jar can't be read", about.m_filename);
 			continue;
 		}
-		const char* const name = symbol(vm, about.m_filename, strlen(about.m_filename));
+		const char* const path = about.m_filename + strspn(about.m_filename, "/");   // (some .jars have a / in front)
+		const char* const name = symbol(vm, path, strlen(path));
 		vm->files[vm->fileCount++] = (struct VmFile) { .name = name, .data = bytes, .size = length, .library = library };
 	}
 	mz_zip_reader_end(&zip);

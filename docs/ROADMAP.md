@@ -42,7 +42,8 @@ In the order games need them, from what a set of 313 calls:
 - [x] Every one of the 313 games gets to its first screens or further; games replay from save
       states, and run the same on x86 and ARM
 - [x] Typing text from a keyboard
-- [ ] Games played further than their first minute
+- [x] Every game played for two minutes with keys at random, without a crash
+- [ ] Games played through by hand
 
 ## 3. The makers' own classes
 

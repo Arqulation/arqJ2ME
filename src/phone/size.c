@@ -85,6 +85,36 @@ static int pictured(const struct Package* package) {
 	return best;
 }
 
+// Past the questions games start with: the left soft key, then fire now and again
+static uint32_t trialKeys(int frame) {
+	return frame >= 200 && frame < 206 ? 1u << KEY_SOFT_LEFT : frame >= 300 && frame % 50 < 6 ? 1u << KEY_FIRE : 0;
+}
+
+// Whether the game does nothing but show one picture on this screen, whatever's pressed: "turn your phone", say
+static bool still(const struct PhoneConfig* config, int size) {
+	struct PhoneConfig trial = *config;
+	trial.width = sizes[size].width;
+	trial.height = sizes[size].height;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	size_t const pixels = (size_t) (trial.width * trial.height);
+	uint32_t* const first = malloc(pixels * sizeof(*first));
+	bool same = phone && first;
+	for (int frame = 0; frame < FRAMES && same && !phone->vm->s->exited; frame++) {
+		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		if (frame == LEAST_FRAMES) {
+			memcpy(first, phone->state->screen, pixels * sizeof(*first));
+		}
+		same = frame <= LEAST_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
+	}
+	phoneClose(phone);
+	free(first);
+	return same;
+}
+
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
@@ -99,8 +129,7 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (phone && drawn) {
 		phone->drawn = drawn;
 		for (int frame = 0; frame < FRAMES && !phone->vm->s->exited; frame++) {
-			// Past the questions games start with: the left soft key, then fire now and again
-			struct PhoneInput const in = { .keys = frame >= 200 && frame < 206 ? 1u << KEY_SOFT_LEFT : frame >= 300 && frame % 50 < 6 ? 1u << KEY_FIRE : 0 };
+			struct PhoneInput const in = { .keys = trialKeys(frame) };
 			phoneFrame(phone, &in, BUDGET);
 			if (frame >= LEAST_FRAMES && frame % 30 == 0) {
 				best = elected(drawn, &lead);
@@ -114,6 +143,13 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	phoneClose(phone);
 	free(drawn);
 	best = best < 0 ? pictured(config->package) : best;
+	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own)
+	for (int k = 0; best >= 0 && k < SIZES; k++) {
+		if (sizes[best].width > sizes[best].height && sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width && still(config, best)) {
+			best = k;
+			break;
+		}
+	}
 	if (best >= 0) {
 		*width = sizes[best].width;
 		*height = sizes[best].height;
