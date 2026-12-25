@@ -32,16 +32,16 @@ static bool arrowsAreNumbers;
 
 static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_screen", "Screen Size", NULL,
-		"The phone's screen, in dots. Games were made for one size, or came in a version for each. Applies when a game is loaded.",
-		NULL, "system", { SIZE(96, 65), SIZE(101, 80), SIZE(120, 160), SIZE(128, 128), SIZE(128, 160), SIZE(132, 176), SIZE(176, 208),
+		"The phone's screen, in dots. Games were made for one size, or came in a version for each. Auto finds a game's by trying it out for a moment. Applies when a game is loaded.",
+		NULL, "system", { { "auto", "Auto" }, SIZE(96, 65), SIZE(101, 80), SIZE(120, 160), SIZE(128, 128), SIZE(128, 160), SIZE(132, 176), SIZE(176, 208),
 			SIZE(176, 220), SIZE(208, 208), SIZE(240, 320), SIZE(320, 240), SIZE(240, 400), SIZE(360, 640), SIZE(480, 800),
-			{ NULL, NULL } }, "240x320" },
+			{ NULL, NULL } }, "auto" },
 	{ "arq_j2me_speed", "Phone Speed", NULL,
 		"How much work the phone does in a frame. Games that run as fast as they can want a slower one, and heavy games a faster one.",
 		NULL, "system", { { "50", "Slow" }, { "100", "Normal" }, { "200", "Fast" }, { "400", "Fastest" }, { NULL, NULL } }, "100" },
 	{ "arq_j2me_keys", "Phone's Key Codes", NULL,
-		"Which maker's phones the arrows, fire and soft keys are like. Most games go by Nokia's; try another when a game made for one of these phones doesn't see them. Applies when a game is loaded.",
-		NULL, "input", { { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { NULL, NULL } }, "nokia" },
+		"Which maker's phones the arrows, fire and soft keys are like. Auto goes by the maker whose own classes a game uses. Applies when a game is loaded.",
+		NULL, "input", { { "auto", "Auto" }, { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { NULL, NULL } }, "auto" },
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
@@ -61,17 +61,6 @@ static void readOptions(void) {
 	budget = 4000 * optionChoice(environ_cb, "arq_j2me_speed", speeds, sizeof(speeds) / sizeof(*speeds), 100);
 	static const struct OptionChoice arrows[] = { { "arrows", 0 }, { "numbers", 1 } };
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
-}
-
-static void readPhone(void) {
-	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA } };
-	layout = (enum KeyLayout) optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), LAYOUT_COMMON);
-	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
-	int w, h;
-	if (size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= WIDEST && h > 0 && h <= TALLEST) {
-		width = w;
-		height = h;
-	}
 }
 
 // --- The keys
@@ -313,14 +302,34 @@ void retro_unload_game(void) {
 	packageClose(&package);
 }
 
+// The screen and the keys, for the game in config
+static void readPhone(struct PhoneConfig* config) {
+	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA } };
+	int const maker = optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), -1);
+	layout = maker < 0 ? phoneMaker(config->package) : (enum KeyLayout) maker;
+	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
+	int w = 240, h = 320;
+	if (!size || sscanf(size, "%dx%d", &w, &h) != 2 || w <= 0 || w > WIDEST || h <= 0 || h > TALLEST) {
+		w = 240, h = 320;
+		phoneSize(config, &w, &h);
+	}
+	width = w;
+	height = h;
+}
+
 bool retro_load_game(const struct retro_game_info* game) {
 	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
 	if (!game || !environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
 		return false;
 	}
 	readOptions();
-	readPhone();
-	if (!openPackage(game) || !start()) {
+	if (!openPackage(game)) {
+		retro_unload_game();
+		return false;
+	}
+	struct PhoneConfig config = phoneConfig();
+	readPhone(&config);
+	if (!start()) {
 		retro_unload_game();
 		return false;
 	}

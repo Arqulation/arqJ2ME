@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
 	const char* prefix = "frame";
 	const char* stores = NULL;
 	int frames = 600, budget = 400000, wrong = 0;
-	bool states = false, timed = false, sum = false;
+	bool states = false, timed = false, sum = false, find = false;
 	struct Drawn* drawn = NULL;
 	for (int i = 2; i < argc; i++) {
 		const char* const value = i + 1 < argc ? argv[i + 1] : "";
@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
 		case 't': timed = true; break;
 		case 'c': sum = true; break;
 		case 'm': drawn = calloc(1, sizeof(*drawn)); break;
+		case 'a': find = true; break;
 		case 'q': quiet = true; break;
 		default: fprintf(stderr, "phonerun: %s?\n", argv[i]); return 2;
 		}
@@ -140,6 +141,15 @@ int main(int argc, char** argv) {
 	}
 	free(data);
 	config.package = &package;
+	if (find) {
+		struct timespec from, to;
+		clock_gettime(CLOCK_MONOTONIC, &from);
+		bool const found = phoneSize(&config, &config.width, &config.height);
+		config.layout = phoneMaker(&package);
+		clock_gettime(CLOCK_MONOTONIC, &to);
+		printf("size %dx%d%s layout %d, %.3f s\n", config.width, config.height, found ? "" : " (a guess)", (int) config.layout,
+			(double) (to.tv_sec - from.tv_sec) + (double) (to.tv_nsec - from.tv_nsec) / 1e9);
+	}
 	char error[256];
 	struct Phone* const phone = phoneOpen(&config, error, sizeof(error));
 	if (!phone) {

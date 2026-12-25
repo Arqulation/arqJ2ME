@@ -104,6 +104,10 @@ struct Phone {
 // NULL, with why in error, when the game can't start. The package is the caller's, kept until phoneClose.
 struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t errorSize);
 void phoneClose(struct Phone* phone);
+// The screen the game was made for (size.c), by trying it for some seconds of its time; false when it doesn't show
+bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
+// Whose phones it was made for
+enum KeyLayout phoneMaker(const struct Package* package);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone
 bool phoneLoad(struct Phone* phone, const void* data, size_t size);
