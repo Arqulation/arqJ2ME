@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-// The phone has no signal: everything fails at once
+// The phone has no signal: whatever needs one fails at once
 public class Connector {
     public static final int READ = 1;
     public static final int WRITE = 2;
@@ -30,26 +30,40 @@ public class Connector {
         if (name == null || mode < READ || mode > READ_WRITE) {
             throw new IllegalArgumentException();
         }
+        if (name.startsWith("resource:")) {
+            return new arq.File(name);
+        }
+        if (name.startsWith("sms://") || name.startsWith("cbs://")) {
+            return new arq.Messages(name);
+        }
         throw new ConnectionNotFoundException(name);
     }
 
     public static InputStream openInputStream(String name) throws IOException {
-        open(name, READ);
-        return null;
+        return openDataInputStream(name);
     }
 
     public static DataInputStream openDataInputStream(String name) throws IOException {
-        open(name, READ);
-        return null;
+        Connection c = open(name, READ);
+        if (!(c instanceof InputConnection)) {
+            throw new IllegalArgumentException();
+        }
+        return ((InputConnection) c).openDataInputStream();
     }
 
     public static OutputStream openOutputStream(String name) throws IOException {
-        open(name, WRITE);
-        return null;
+        Connection c = open(name, WRITE);
+        if (!(c instanceof OutputConnection)) {
+            throw new IllegalArgumentException();
+        }
+        return ((OutputConnection) c).openOutputStream();
     }
 
     public static DataOutputStream openDataOutputStream(String name) throws IOException {
-        open(name, WRITE);
-        return null;
+        Connection c = open(name, WRITE);
+        if (!(c instanceof OutputConnection)) {
+            throw new IllegalArgumentException();
+        }
+        return ((OutputConnection) c).openDataOutputStream();
     }
 }

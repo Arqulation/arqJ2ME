@@ -128,6 +128,45 @@ const char* symbol(struct Vm* vm, const char* text, size_t length) {
 	return s ? s->text : NULL;
 }
 
+// Siemens had these packages under names of its own before the phones had MIDP 2.0
+static const char* const others[][2] = {
+	{ "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/" },
+	{ "com/siemens/mp/media/", "javax/microedition/media/" },
+	{ NULL, NULL },
+};
+
+// A name or a type out of a class file, with those packages' names made the standard ones
+const char* standardName(struct Vm* vm, const char* text, size_t length) {
+	for (int i = 0; others[i][0]; i++) {
+		size_t const old = strlen(others[i][0]), fresh = strlen(others[i][1]);
+		size_t first = 0;
+		while (first + old <= length && memcmp(text + first, others[i][0], old)) {
+			first++;
+		}
+		if (first + old > length) {
+			continue;
+		}
+		char* const out = malloc(length / old * fresh + length + 1);
+		if (!out) {
+			return NULL;
+		}
+		size_t made = 0;
+		for (size_t at = 0; at < length;) {
+			if (length - at >= old && !memcmp(text + at, others[i][0], old)) {
+				memcpy(out + made, others[i][1], fresh);
+				made += fresh;
+				at += old;
+			} else {
+				out[made++] = text[at++];
+			}
+		}
+		const char* const s = symbol(vm, out, made);
+		free(out);
+		return s;
+	}
+	return symbol(vm, text, length);
+}
+
 const char* findSymbol(const struct Vm* vm, const char* text, size_t length) {
 	const struct Symbol* const s = symbolSlot(vm, text, length, hashText(text, length));
 	return s ? s->text : NULL;
@@ -278,7 +317,7 @@ static bool readConstants(struct Vm* vm, struct Class* c, struct Reader* r) {
 		case 1: {
 			uint32_t const length = take(r, 2);
 			const uint8_t* const text = skip(r, length);
-			k->v.s = text ? symbol(vm, (const char*) text, length) : NULL;
+			k->v.s = text ? standardName(vm, (const char*) text, length) : NULL;
 			r->bad |= !k->v.s;
 			break;
 		}

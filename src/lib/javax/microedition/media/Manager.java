@@ -77,14 +77,7 @@ public final class Manager {
             throw new IllegalArgumentException();
         }
         volume = volume < 0 ? 0 : volume > 100 ? 100 : volume;
-        double hz = 13.75;       // note 9's
-        for (int i = 9; i < note; i++) {
-            hz *= 1.0594630943592953;
-        }
-        for (int i = note; i < 9; i++) {
-            hz /= 1.0594630943592953;
-        }
-        Sound tone = Sound.tone((int) (hz + 0.5), duration > 600000 ? 600000 : duration, null);
+        Sound tone = Sound.tone(Sound.hz(note), duration > 600000 ? 600000 : duration, null);
         tone.setVolume(volume);
         tone.start(1);
     }

@@ -485,7 +485,11 @@ NATIVE(decode) {
 	int32_t* const about = (int32_t*) (void*) arrayData(vm, REF(3), &room);
 	int width = 0, height = 0;
 	bool alpha = false;
-	uint32_t* const pixels = from <= length && count <= length - from && room >= 3 ? readPng(data + from, count, &width, &height, &alpha) : NULL;
+	uint32_t* pixels = NULL;
+	if (from <= length && count <= length - from && room >= 3) {
+		pixels = readPng(data + from, count, &width, &height, &alpha);
+		pixels = pixels ? pixels : readJpeg(data + from, count, &width, &height);
+	}
 	args[0] = 0;
 	if (!pixels) {
 		return NATIVE_OK;

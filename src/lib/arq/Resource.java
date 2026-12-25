@@ -3,6 +3,7 @@
 
 package arq;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 // A file in the game's .jar
@@ -21,6 +22,20 @@ public final class Resource extends InputStream {
     public static InputStream open(String name) {
         int file = find(name);
         return file < 0 ? null : new Resource(file);
+    }
+
+    // All of a file; a / in front of its name or none
+    public static byte[] whole(String name) throws IOException {
+        while (name.startsWith("/")) {
+            name = name.substring(1);
+        }
+        InputStream in = open(name);
+        if (in == null) {
+            throw new IOException(name);
+        }
+        byte[] data = new byte[in.available()];
+        in.read(data, 0, data.length);
+        return data;
     }
 
     private static native int find(String name);

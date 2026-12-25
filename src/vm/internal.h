@@ -54,6 +54,7 @@ void heapReset(struct Vm* vm);
 // --- Classes (load.c, link.c)
 
 const char* symbol(struct Vm* vm, const char* text, size_t length);
+const char* standardName(struct Vm* vm, const char* text, size_t length);
 const char* findSymbol(const struct Vm* vm, const char* text, size_t length);
 void* vmAlloc(struct Vm* vm, size_t size);   // zeroed, until vmClose
 bool loadProgram(struct Vm* vm, const struct VmConfig* config);

@@ -52,6 +52,46 @@ public final class Sound {
         return new Sound(data, new int[] { 0, 900, ms }, listener);
     }
 
+    // One after another: count numbers, each tone's Hz (0 for none) and ms
+    public static Sound tones(int[] tones, int count, Listener listener) {
+        byte[] data = new byte[count * 4 + 24];
+        event(data, 0, 0, 0xc0, 0, 1);
+        int ms = 0;
+        int at = 8;
+        for (int i = 0; i < count; i += 2) {
+            int hz = tones[i];
+            event(data, at, (int) ((long) ms * 900 / 1000), hz == 0 ? 0xf2 : 0xf1, hz & 255, hz >> 8 & 255);
+            ms += tones[i + 1];
+            at += 8;
+        }
+        int end = (int) ((long) ms * 900 / 1000);
+        event(data, at, end, 0xf2, 0, 0);
+        event(data, at + 8, end, 0xff, 0, 0);
+        return new Sound(data, new int[] { 0, 900, ms }, listener);
+    }
+
+    // Of a MIDI note
+    public static int hz(int note) {
+        double hz = 13.75;       // note 9's
+        for (int i = 9; i < note; i++) {
+            hz *= 1.0594630943592953;
+        }
+        for (int i = note; i < 9; i++) {
+            hz /= 1.0594630943592953;
+        }
+        return (int) (hz + 0.5);
+    }
+
+    // A sound file, or a silent second when the phone can't play it
+    public static Sound readOrSilence(byte[] file) {
+        Sound s = read(file, ANY, (Listener) null);
+        if (s == null) {
+            System.out.println("a sound the phone can't play: " + file.length + " bytes");
+            s = silence(1000, null);
+        }
+        return s;
+    }
+
     // Nothing, for so long: in place of a file the phone can't play
     public static Sound silence(int ms, Listener listener) {
         return tone(0, ms, listener);

@@ -46,7 +46,8 @@ NATIVE(classForName) {
 	for (char* c = name; *c; c++) {
 		*c = *c == '.' ? '/' : *c == '/' ? '.' : *c;
 	}
-	uint32_t const type = findType(vm, name, length);
+	const char* const known = standardName(vm, name, length);
+	uint32_t const type = known ? findType(vm, known, strlen(known)) : TYPE_NONE;
 	if (type == TYPE_NONE) {
 		stringText(vm, REF(0), name, sizeof(name));
 		return throwNew(vm, "java/lang/ClassNotFoundException", "%s", name);
