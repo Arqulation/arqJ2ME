@@ -36,6 +36,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Commands, forms, lists, text boxes, alerts and tickers
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
+- [x] Sound as from a phone's own small speaker, as an option
 - [x] Sound: Yamaha's MMF, two of its three kinds of tune and its 4-bit recordings (with our instruments, not the file's)
 - [x] GameCanvas, sprites, tiled layers
 - [x] Connections and messages that fail at once and cleanly

@@ -24,7 +24,7 @@ static struct Package package;
 static struct Phone* phone;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
-static bool arrowsAreNumbers;
+static bool arrowsAreNumbers, speaker;
 
 // --- The options
 
@@ -39,6 +39,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_speed", "Phone Speed", NULL,
 		"How much work the phone does in a frame. Games that run as fast as they can want a slower one, and heavy games a faster one.",
 		NULL, "system", { { "50", "Slow" }, { "100", "Normal" }, { "200", "Fast" }, { "400", "Fastest" }, { NULL, NULL } }, "100" },
+	{ "arq_j2me_speaker", "Sound From", NULL,
+		"The Phone's Speaker is thin and in one piece, as from the small speaker on the back of a phone of 2005. Clean is all of the sound, as from headphones.",
+		NULL, "audio", { { "clean", "Clean" }, { "speaker", "The Phone's Speaker" }, { NULL, NULL } }, "clean" },
 	{ "arq_j2me_keys", "Phone's Key Codes", NULL,
 		"Which maker's phones the arrows, fire and soft keys are like. Auto goes by the maker whose own classes a game uses. Applies when a game is loaded.",
 		NULL, "input", { { "auto", "Auto" }, { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { NULL, NULL } }, "auto" },
@@ -50,6 +53,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The phone." },
+	{ "audio", "Audio", "How the phone sounds." },
 	{ "input", "Input", "The phone's keys." },
 	{ NULL, NULL, NULL },
 };
@@ -60,6 +64,8 @@ static void readOptions(void) {
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "100", 100 }, { "200", 200 }, { "400", 400 } };
 	budget = 4000 * optionChoice(environ_cb, "arq_j2me_speed", speeds, sizeof(speeds) / sizeof(*speeds), 100);
 	static const struct OptionChoice arrows[] = { { "arrows", 0 }, { "numbers", 1 } };
+	static const struct OptionChoice from[] = { { "clean", 0 }, { "speaker", 1 } };
+	speaker = optionChoice(environ_cb, "arq_j2me_speaker", from, sizeof(from) / sizeof(*from), 0);
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
@@ -191,6 +197,7 @@ void retro_run(void) {
 		readOptions();
 	}
 	struct PhoneInput const in = readInput();
+	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
 	if (phone->vm->s->exited) {
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);

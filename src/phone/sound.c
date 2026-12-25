@@ -93,6 +93,20 @@ static const uint8_t drums[47] = {   // from 35
 };
 
 static int16_t sine[1025];
+
+// Between a recording's samples: WIDE of them, weighed for each 256th of the way, so nothing is heard above what was recorded
+enum { WIDE = 16, SHIFTS = 256 };
+static int16_t between[SHIFTS][WIDE];
+
+// --- The phone's own speaker, as a chain of second order filters (the weights times 2^28). What small speakers of phones
+// are sold as gives 800 Hz as their resonance in a closed cubic centimetre, and patents about them 3.5 kHz for the space in
+// front; how high the two peaks are is a judgement.
+enum { SPEAKER = 3 };
+static const int64_t speaker[SPEAKER][5] = {
+	{ 255458574, -510917148, 255458574, -509254141, 244144699 },   // the cone on its springs: 12 dB an octave below 800 Hz
+	{ 292156505, -417957277, 183756738, -417957277, 207477787 },   // the hollow in front of it: 5 dB up around 3500 Hz
+	{ 70866421, 141732842, 70866421, -48274583, 63304811 },   // and little past 10000 Hz
+};
 static uint32_t steps[128], parts[257];   // a note's step through a sine wave (2^32), and the 256ths of a semitone (16.16)
 
 void soundTables(void) {
@@ -101,6 +115,20 @@ void soundTables(void) {
 	}
 	for (int i = 0; i < 1025; i++) {
 		sine[i] = (int16_t) (mathSin((double) i * (6.28318530717958647692 / 1024)) * 32767);
+	}
+	double const pi = 3.14159265358979323846;
+	for (int i = 0; i < SHIFTS; i++) {
+		double weights[WIDE], all = 0;
+		for (int k = 0; k < WIDE; k++) {
+			double const x = k - (WIDE / 2 - 1) - (double) i / SHIFTS, far = x / (WIDE / 2);
+			double const window = far <= -1 || far >= 1 ? 0 : 0.42 + 0.5 * mathSin(pi * far + pi / 2) + 0.08 * mathSin(2 * pi * far + pi / 2);
+			weights[k] = (x == 0 ? 0.94 : mathSin(0.94 * pi * x) / (pi * x)) * window;
+			all += weights[k];
+		}
+		for (int k = 0; k < WIDE; k++) {
+			double const w = weights[k] / all * 16384;
+			between[i][k] = (int16_t) (w < 0 ? w - 0.5 : w + 0.5);
+		}
 	}
 	// (By multiplying only, so every host has the same)
 	double const semitone = 1.05946309435929526456, part = 1.00022565930507071;
@@ -382,14 +410,35 @@ static void playRecording(struct Vm* vm, struct PhoneState* s, int sound, int32_
 				return;
 			}
 		}
-		int32_t const a = from[p->at], b = p->at + 1 < count ? from[p->at + 1] : a;
-		int32_t const y = (a + (((b - a) * (int32_t) (p->fraction >> 1)) >> 15)) * (p->volume & 127) / 100;
+		const int16_t* const weights = between[p->fraction >> 8 & (SHIFTS - 1)];
+		int64_t sum = 0;
+		for (int k = 0; k < WIDE; k++) {
+			int64_t const at = (int64_t) p->at + k - (WIDE / 2 - 1);
+			sum += at >= 0 && at < count ? from[at] * weights[k] : 0;
+		}
+		int32_t const y = (int32_t) (sum >> 14) * (p->volume & 127) / 100;
 		mix[i][0] += y;
 		mix[i][1] += y;
 		uint32_t const next = p->fraction + by;
 		p->at += next >> 16;
 		p->fraction = next & 0xFFFF;
 	}
+}
+
+// One speaker for both sides. What it remembers is in the state, so a state replays exactly.
+static int32_t throughSpeaker(struct PhoneState* s, int32_t x) {
+	int64_t in = (int64_t) x << 8;
+	for (int i = 0; i < SPEAKER; i++) {
+		int32_t* const was = s->speaker[i];   // in, in before, out, out before
+		const int64_t* const w = speaker[i];
+		int64_t const out = (in * w[0] + was[0] * w[1] + was[1] * w[2] - was[2] * w[3] - was[3] * w[4] + (1 << 27)) >> 28;
+		was[1] = was[0];
+		was[0] = (int32_t) in;
+		was[3] = was[2];
+		was[2] = (int32_t) (out < -(1 << 30) ? -(1 << 30) : out > 1 << 30 ? 1 << 30 : out);
+		in = was[2];
+	}
+	return (int32_t) (in >> 8);
 }
 
 // The frame's sound, as far as the game got in it
@@ -435,6 +484,9 @@ void soundFrame(struct Phone* phone) {
 			if (s->voices[i].sound) {
 				playVoice(s, &s->voices[i], mix);
 			}
+		}
+		for (int i = 0; i < BLOCK && phone->speaker; i++) {
+			mix[i][0] = mix[i][1] = throughSpeaker(s, (mix[i][0] + mix[i][1]) / 2);
 		}
 		for (int i = 0; i < BLOCK; i++) {
 			for (int side = 0; side < 2; side++) {

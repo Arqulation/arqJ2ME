@@ -16,6 +16,8 @@
 //                   @X:Y for a touch
 //   -d FRAME,..     pictures of these frames, to PREFIX-FRAME.ppm
 //   -o PREFIX
+//   -s FILE         the sound, as 16-bit samples, two sides, 44100 a second
+//   -p              the sound as from the phone's own speaker
 //   -w FILE         the record stores, read before and written after
 //   -r              every 16th frame's state is saved, and the frame after it has to be the same again
 //   -t -c           time taken, and the last state's checksum
@@ -104,12 +106,13 @@ static struct PhoneInput inputAt(const char* keys, int frame) {
 
 int main(int argc, char** argv) {
 	struct PhoneConfig config = { .width = 240, .height = 320, .heapSize = 8 << 20, .startMs = 1000000000000, .print = print, .log = logLine };
+	FILE* sound = NULL;
 	const char* keys = NULL;
 	const char* dumps = NULL;
 	const char* prefix = "frame";
 	const char* stores = NULL;
 	int frames = 600, budget = 400000, wrong = 0;
-	bool states = false, timed = false, sum = false, find = false, trace = false;
+	bool speaker = false, states = false, timed = false, sum = false, find = false, trace = false;
 	struct Drawn* drawn = NULL;
 	for (int i = 2; i < argc; i++) {
 		const char* const value = i + 1 < argc ? argv[i + 1] : "";
@@ -122,6 +125,7 @@ int main(int argc, char** argv) {
 		case 'd': dumps = value; i++; break;
 		case 'o': prefix = value; i++; break;
 		case 'w': stores = value; i++; break;
+		case 's': sound = fopen(value, "wb"); i++; break;
 		case 'r': states = true; break;
 		case 't': timed = true; break;
 		case 'c': sum = true; break;
@@ -129,6 +133,7 @@ int main(int argc, char** argv) {
 		case 'a': find = true; break;
 		case 'x': trace = true; break;
 		case 'q': quiet = true; break;
+		case 'p': speaker = true; break;
 		default: fprintf(stderr, "phonerun: %s?\n", argv[i]); return 2;
 		}
 	}
@@ -158,6 +163,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	phone->drawn = drawn;
+	phone->speaker = speaker;
 	phone->vm->tracing = trace;
 	if (stores) {
 		size_t length = 0;
@@ -196,12 +202,18 @@ int main(int argc, char** argv) {
 		} else {
 			phoneFrame(phone, &in, budget);
 		}
+		if (sound) {
+			fwrite(phone->audio, 1, sizeof(phone->audio), sound);
+		}
 		heard = heard * 31 + checksum((const uint8_t*) phone->audio, sizeof(phone->audio));
 		if (dumped(dumps, frame)) {
 			picture(phone, prefix, frame);
 		}
 	}
 	clock_gettime(CLOCK_MONOTONIC, &to);
+	if (sound) {
+		fclose(sound);
+	}
 	if (phone->vm->s->exited) {
 		printf("exited at frame %d\n", frame);
 	}

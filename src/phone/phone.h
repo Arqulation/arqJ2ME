@@ -63,6 +63,7 @@ struct PhoneState {
 	int32_t voiceAge;
 	struct Playing sounds[SOUNDS];
 	struct Voice voices[VOICES];
+	int32_t speaker[3][4];      // what the speaker's filters remember
 	uint32_t storeChanges;
 	int32_t started;            // the first frame has begun, and the save file been looked at
 	uint8_t store[STORE_SIZE];
@@ -97,6 +98,7 @@ struct Phone {
 	struct Fonts* fonts;
 	int width, height, layout;
 	int missed;                        // attributes the game asked for and hasn't got
+	bool speaker;                       // the sound is as from a phone's own speaker
 	int16_t audio[FRAME_SAMPLES][2];   // the last frame's
 	struct Drawn* drawn;               // NULL when nobody wants to know
 	// Where the fields of the library's classes that C reads are
