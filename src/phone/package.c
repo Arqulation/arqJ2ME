@@ -5,6 +5,7 @@
 
 #include "miniz.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -143,6 +144,24 @@ static bool find(const char* text, const char* name, char* room, size_t size) {
 	return false;
 }
 
-bool packageAttribute(const struct Package* package, const char* name, char* room, size_t size) {
+// What the .jad or the .jar says
+static bool written(const struct Package* package, const char* name, char* room, size_t size) {
 	return find(package->descriptor, name, room, size) || find(package->manifest, name, room, size);
+}
+
+static const struct { uint32_t size, jar, name; const char* value; } lost[] = {
+#include "phone/lost.inc"
+};
+
+bool packageAttribute(const struct Package* package, const char* name, char* room, size_t size) {
+	if (written(package, name, room, size)) {
+		return true;
+	}
+	for (size_t i = 0; i < sizeof(lost) / sizeof(*lost); i++) {
+		if (lost[i].size == package->jarSize && lost[i].name == mz_crc32(0, (const uint8_t*) name, strlen(name)) && lost[i].jar == mz_crc32(0, package->jar, package->jarSize)) {
+			snprintf(room, size, "%s", lost[i].value);
+			return true;
+		}
+	}
+	return false;
 }

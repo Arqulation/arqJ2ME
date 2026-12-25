@@ -10,7 +10,8 @@ that draw in 3D don't run yet.
 ## Playing
 
 - **Files:** a game's `.jar`, or its `.jad` with the `.jar` beside it, or a `.zip` of both. Some games need settings that
-  only their `.jad` has; the log says when a game asks for one.
+  only their `.jad` has: the core knows a few that are often lost, and the log says when a game asks for another. Your
+  files are never changed, and a `.jad` of your own comes first.
 - **Text fields** take the number keys, as on a phone, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
 
