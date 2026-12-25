@@ -29,20 +29,27 @@ What each milestone keeps to:
 
 In the order games need them, from what a set of 313 calls:
 
-- [ ] A MIDlet's life: start, pause, exit, its attributes
-- [ ] Canvas, Graphics, images (PNG) and fonts, the keypad on a controller, a pointer for touch phones
-- [ ] The screen's size and the keys' layout from the descriptor, with a setting over them
-- [ ] Record stores, kept as the game's save
-- [ ] Commands, forms, lists, text boxes, alerts and tickers
-- [ ] Sound: tones and tone sequences, MIDI, WAV
-- [ ] GameCanvas, sprites, tiled layers
-- [ ] Connections and messages that fail at once and cleanly
+- [x] A MIDlet's life: start, exit, its attributes, and a list when a `.jar` holds several games
+- [ ] Pause, when the player leaves the game
+- [x] Canvas, Graphics, images (PNG and baseline JPEG) and fonts, the keypad on a controller, a pointer for touch phones
+- [x] The screen's size, by trying the game out (no file says it), and the keys' codes, with settings over them
+- [x] Record stores, kept as the game's save
+- [x] Commands, forms, lists, text boxes, alerts and tickers
+- [x] Sound: tones and tone sequences, MIDI, WAV
+- [ ] Sound: AMR speech and MMF, which are silent so far
+- [x] GameCanvas, sprites, tiled layers
+- [x] Connections and messages that fail at once and cleanly
+- [x] Every one of the 313 games but two 3D ones gets to its first screens or further; games replay from save
+      states, and run the same on x86 and ARM
+- [ ] Typing text from a keyboard
+- [ ] Games played further than their first minute
 
 ## 3. The makers' own classes
 
-- [ ] Nokia: FullCanvas, DirectGraphics, its sounds, lights and vibration
-- [ ] Siemens: its game, media and I/O classes
-- [ ] Samsung, Motorola, Sony Ericsson, and the few others games call
+- [x] Nokia: FullCanvas, DirectGraphics, its sounds, lights and vibration
+- [x] Siemens: its game, media and I/O classes, from its documents (six games check a part of them)
+- [x] Samsung, Sprint and Vodafone: what the games here call
+- [ ] Motorola and Sony Ericsson, when there's a game to check them with
 
 ## 4. 3D, and speed
 

@@ -3,8 +3,8 @@
 A libretro core, with its own standalone app, for Java ME (J2ME) phone games: the MIDP games of the
 2000s, for ARM and x86 handhelds.
 
-**In development.** The Java virtual machine runs, with CLDC 1.1's class library. Phone games don't
-start yet: the phone's own classes (its screen, keys, saves and sound) come next.
+**In development.** Most games start and can be played, with sound, saves and save states. 3D games
+don't run yet, and AMR and MMF sounds are silent.
 [docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
 
 ## Legal
@@ -25,4 +25,5 @@ done. `tools/mktests.py` does the same for the test programs, and `tests/check.s
 
 ## License
 
-GPL-2.0-or-later: see [LICENSE](LICENSE).
+GPL-2.0-or-later: see [LICENSE](LICENSE). The phone's text is drawn with Inter, under the SIL Open Font
+License 1.1 (`arqulators/LICENSES/OFL-1.1.txt`).

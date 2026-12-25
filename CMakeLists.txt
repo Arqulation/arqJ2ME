@@ -69,6 +69,9 @@ target_link_libraries(phonerun arq_j2me)
 add_executable(vmfuzz EXCLUDE_FROM_ALL tests/vmfuzz.c)
 target_include_directories(vmfuzz PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
 target_link_libraries(vmfuzz arq_j2me miniz)
+add_executable(mediafuzz EXCLUDE_FROM_ALL tests/mediafuzz.c)
+target_include_directories(mediafuzz PRIVATE arqulators/deps/libchdr/deps/miniz-3.1.1)
+target_link_libraries(mediafuzz arq_j2me miniz)
 
 # The libretro core, with Arqulators' libretro pieces (core options, files) and RetroArch's archive reading
 # for games in a .zip or .7z
