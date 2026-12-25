@@ -19,15 +19,15 @@ static uint32_t roll(void) { return seed = seed * 1664525u + 1013904223u, seed >
 static int read_(const uint8_t* data, size_t size) {
 	int w, h, read = 0;
 	bool alpha;
-	uint32_t* pixels = readPng(data, size, &w, &h, &alpha);
+	uint32_t* pixels = phonePng(data, size, &w, &h, &alpha);
 	read += pixels != NULL;
 	free(pixels);
-	pixels = readJpeg(data, size, &w, &h);
+	pixels = phoneJpeg(data, size, &w, &h);
 	read += pixels != NULL;
 	free(pixels);
 	for (int kind = 0; kind < 2; kind++) {
 		struct Tune tune = { 0 };
-		if (readTune(data, size, (enum TuneKind) kind, &tune)) {
+		if (phoneTune(data, size, (enum TuneKind) kind, &tune)) {
 			read++;
 			free(tune.data);
 		}

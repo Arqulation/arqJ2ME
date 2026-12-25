@@ -734,7 +734,7 @@ NATIVE(soundRead) {
 	const uint8_t* const data = arrayData(vm, REF(0), &length);
 	int32_t* const about = (int32_t*) (void*) arrayData(vm, REF(2), &room);
 	struct Tune tune;
-	bool const read = room >= 3 && readTune(data, length, (enum TuneKind) args[1], &tune);
+	bool const read = room >= 3 && phoneTune(data, length, (enum TuneKind) args[1], &tune);
 	args[0] = 0;
 	if (!read) {
 		return NATIVE_OK;

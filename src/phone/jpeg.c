@@ -259,7 +259,7 @@ static uint32_t* colors(const struct Jpeg* j) {
 	return out;
 }
 
-uint32_t* readJpeg(const uint8_t* data, size_t size, int* width, int* height) {
+uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height) {
 	if (size < 4 || data[0] != 0xFF || data[1] != 0xD8) {
 		return NULL;
 	}

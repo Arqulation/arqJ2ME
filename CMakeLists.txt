@@ -87,10 +87,11 @@ target_link_options(arq_j2me_libretro PRIVATE -Wl,--version-script=${ARQULATORS_
 
 # arq_j2me, the standalone app: Arqulators' (arqulators/app) with the core linked in, named by app.cmake
 option(ARQ_J2ME_APP "Build arq_j2me, the standalone SDL2 app" OFF)
+# (The whole of the core's library, so a name that both it and the app have stops the build, not the game)
 if(ARQ_J2ME_APP)
 	arqulators_app(arq_j2me-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
 		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
-		LIBS arq_j2me arqulators-libretro)
+		LIBS -Wl,--whole-archive arq_j2me -Wl,--no-whole-archive arqulators-libretro)
 endif()
 
 # Drives the libretro core like a frontend and checks save states replay exactly

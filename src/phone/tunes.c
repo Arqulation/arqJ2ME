@@ -816,7 +816,7 @@ static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 	return recording && length >= 6 && smafRecording(recording, recording + length, tune);
 }
 
-bool readTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune) {
+bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune) {
 	if (kind == TUNE_TONES) {
 		return readTones(data, size, tune);
 	}
@@ -831,7 +831,7 @@ bool readTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune*
 	}
 	if (size >= 7 && !memcmp(data, "#!AMR\n", 6)) {
 		size_t count = 0;
-		int16_t* const speech = readAmr(data, size, &count);
+		int16_t* const speech = phoneAmr(data, size, &count);
 		if (!speech || !count) {
 			free(speech);
 			return false;

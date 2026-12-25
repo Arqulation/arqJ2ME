@@ -44,6 +44,7 @@ In the order games need them, from what a set of 313 calls:
       states, and run the same on x86 and ARM
 - [x] Typing text from a keyboard
 - [x] Every game played for two minutes with keys at random, without a crash
+- [x] The standalone app: games from .jar and .zip, menus, states and typing, tried on x86
 - [ ] Games played through by hand
 
 ## 3. The makers' own classes

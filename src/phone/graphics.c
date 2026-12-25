@@ -533,8 +533,8 @@ NATIVE(decode) {
 	bool alpha = false;
 	uint32_t* pixels = NULL;
 	if (from <= length && count <= length - from && room >= 3) {
-		pixels = readPng(data + from, count, &width, &height, &alpha);
-		pixels = pixels ? pixels : readJpeg(data + from, count, &width, &height);
+		pixels = phonePng(data + from, count, &width, &height, &alpha);
+		pixels = pixels ? pixels : phoneJpeg(data + from, count, &width, &height);
 	}
 	args[0] = 0;
 	if (!pixels) {

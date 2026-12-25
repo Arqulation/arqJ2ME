@@ -525,7 +525,7 @@ void amrFrame(struct AmrDecoder* d, int mode, const uint8_t* bits, int16_t* out)
 	}
 }
 
-int16_t* readAmr(const uint8_t* data, size_t size, size_t* count) {
+int16_t* phoneAmr(const uint8_t* data, size_t size, size_t* count) {
 	enum { MOST_FRAMES = 50 * 60 * 10 };
 	static const uint8_t bytes[16] = { 12, 13, 15, 17, 19, 20, 26, 31, 5 };
 	if (size < 7 || memcmp(data, "#!AMR\n", 6)) {

@@ -58,6 +58,9 @@ public final class Phone {
 
     public static native void light(int level);
 
+    // Whether there's something to type into on the screen
+    public static native void typing(boolean on);
+
     // Of the game's .jad or manifest, null when neither has it
     public static native String attribute(String name);
 

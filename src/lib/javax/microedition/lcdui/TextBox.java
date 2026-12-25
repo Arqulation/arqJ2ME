@@ -93,6 +93,10 @@ public class TextBox extends Screen {
         }
     }
 
+    boolean types() {
+        return field.types();
+    }
+
     void typed(char c) {
         if (field.typedIn(c)) {
             show();

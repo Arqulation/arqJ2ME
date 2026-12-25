@@ -247,6 +247,10 @@ public abstract class Displayable {
     void keyUp(int key) {
     }
 
+    boolean types() {
+        return false;
+    }
+
     void typed(char c) {
     }
 

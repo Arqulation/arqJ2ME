@@ -112,12 +112,34 @@ static uint32_t stick(unsigned index, bool numbers) {
 // What's typed on a keyboard since the last frame, for text fields
 static uint16_t typed[TYPED];
 static int typedCount;
+static uint32_t typedKeys;   // and the keys that aren't letters, held on it
 
 static void RETRO_CALLCONV keyboard(bool down, unsigned code, uint32_t character, uint16_t modifiers) {
 	(void) modifiers;
+	static const struct { unsigned code; enum PhoneKey key; } others[] = { { RETROK_UP, KEY_UP }, { RETROK_DOWN, KEY_DOWN },
+		{ RETROK_LEFT, KEY_LEFT }, { RETROK_RIGHT, KEY_RIGHT }, { RETROK_F1, KEY_SOFT_LEFT }, { RETROK_F4, KEY_SOFT_RIGHT } };
+	for (size_t i = 0; i < sizeof(others) / sizeof(*others); i++) {
+		if (others[i].code == code) {
+			typedKeys = down ? typedKeys | 1u << others[i].key : typedKeys & ~(1u << others[i].key);
+			return;
+		}
+	}
 	uint32_t const c = code == RETROK_BACKSPACE ? '\b' : code == RETROK_RETURN || code == RETROK_KP_ENTER ? '\n' : character;
 	if (down && typedCount < TYPED && (c == '\b' || c == '\n' || (c >= ' ' && c != 0x7F && c < 0xD800))) {
 		typed[typedCount++] = (uint16_t) c;
+	}
+}
+
+// A frontend that gives a core the keyboard takes it from the buttons, so it's asked for only while there's something
+// to type into
+static void askForKeyboard(bool now) {
+	static bool asked;
+	if (now != asked) {
+		struct retro_keyboard_callback callback = { now ? keyboard : NULL };
+		asked = now;
+		typedCount = 0;
+		typedKeys = 0;
+		environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &callback);
 	}
 }
 
@@ -127,6 +149,7 @@ static struct PhoneInput readInput(void) {
 		in.typed[i] = typed[i];
 	}
 	typedCount = 0;
+	in.keys = typedKeys;
 	for (size_t i = 0; i < BUTTONS; i++) {
 		if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
 			enum PhoneKey const key = buttons[i].key;
@@ -199,6 +222,7 @@ void retro_run(void) {
 	struct PhoneInput const in = readInput();
 	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
+	askForKeyboard(phone->state->typing != 0);
 	if (phone->vm->s->exited) {
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 	}
@@ -319,6 +343,7 @@ static bool start(void) {
 }
 
 void retro_unload_game(void) {
+	askForKeyboard(false);
 	phoneClose(phone);
 	phone = NULL;
 	packageClose(&package);
@@ -356,9 +381,6 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	describeInput();
-	struct retro_keyboard_callback keys = { keyboard };
-	typedCount = 0;
-	environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keys);
 	return true;
 }
 

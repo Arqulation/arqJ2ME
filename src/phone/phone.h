@@ -63,6 +63,7 @@ struct PhoneState {
 	int32_t touching, touchX, touchY;
 	int32_t vibrate;            // frames left
 	int32_t light;
+	int32_t typing;             // there's something to type into on the screen
 	uint32_t soundCount;
 	int32_t voiceAge;
 	struct Playing sounds[SOUNDS];
@@ -158,7 +159,7 @@ struct SoundEvent { uint32_t time; uint8_t status, a, b, voice; };   // voice: a
 enum { FM_BYTES = 32, MOST_FM = 128, TUNE_VOICES = 0xF3 };
 enum TuneKind { TUNE_ANY, TUNE_TONES };
 struct Tune { uint8_t* data; size_t size; bool recorded; int32_t rate, ms; };
-bool readTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
+bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
 
 // The record stores' memory (store.c): made good when it isn't what the phone wrote
 void storeCheck(uint8_t* store);
@@ -172,7 +173,7 @@ int fontHeight(struct Fonts* fonts, int font);
 int fontBaseline(struct Fonts* fonts, int font);
 
 // Pictures (png.c, jpeg.c): malloc'ed pixels as 0xAARRGGBB, NULL when it can't be read
-uint32_t* readJpeg(const uint8_t* data, size_t size, int* width, int* height);
-uint32_t* readPng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
+uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height);
+uint32_t* phonePng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
 
 #endif

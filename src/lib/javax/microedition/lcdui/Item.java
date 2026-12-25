@@ -72,6 +72,11 @@ public abstract class Item {
     void keyOut(int key) {
     }
 
+    // Whether a keyboard can type into it
+    boolean types() {
+        return false;
+    }
+
     boolean typedIn(char c) {
         return false;
     }

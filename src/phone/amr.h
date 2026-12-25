@@ -30,6 +30,6 @@ void amrStart(struct AmrDecoder* d);
 void amrFrame(struct AmrDecoder* d, int mode, const uint8_t* bits, int16_t* out);
 
 // The whole of an .amr file (RFC 4867, section 5), as samples to be freed; NULL when it isn't one
-int16_t* readAmr(const uint8_t* data, size_t size, size_t* count);
+int16_t* phoneAmr(const uint8_t* data, size_t size, size_t* count);
 
 #endif

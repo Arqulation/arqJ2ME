@@ -112,7 +112,7 @@ static uint8_t* inflated(const uint8_t* packed, size_t size, size_t room, size_t
 	return out;
 }
 
-uint32_t* readPng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha) {
+uint32_t* phonePng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha) {
 	static const uint8_t mark[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
 	struct Png p = { 0 };
 	if (size < 33 || memcmp(data, mark, 8) || memcmp(data + 12, "IHDR", 4)) {

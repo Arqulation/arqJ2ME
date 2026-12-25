@@ -247,6 +247,10 @@ public class TextField extends Item {
         }
     }
 
+    boolean types() {
+        return (constraints & UNEDITABLE) == 0;
+    }
+
     boolean typedIn(char c) {
         tapKey = -1;
         if (c == 8 ? caret > 0 && edit("", true) : (c == '\n' ? box != null : c >= ' ') && edit(String.valueOf(c), false)) {

@@ -119,6 +119,7 @@ NATIVE(phoneVibrate) {
 	phoneOf(vm)->state->vibrate = ms > 0 ? (ms < 60000 ? ms : 60000) * 60 / 1000 + 1 : 0;
 	return NATIVE_OK;
 }
+NATIVE(phoneTyping) { phoneOf(vm)->state->typing = args[0]; return NATIVE_OK; }
 NATIVE(phoneLight) { phoneOf(vm)->state->light = args[0]; return NATIVE_OK; }
 
 NATIVE(phoneAttribute) {
@@ -148,6 +149,7 @@ const struct NativeName phoneNatives[] = {
 	{ "arq/Phone.layout()I", phoneLayout },
 	{ "arq/Phone.vibrate(I)V", phoneVibrate },
 	{ "arq/Phone.light(I)V", phoneLight },
+	{ "arq/Phone.typing(Z)V", phoneTyping },
 	{ "arq/Phone.attribute(Ljava/lang/String;)Ljava/lang/String;", phoneAttribute },
 	{ NULL, NULL },
 };

@@ -271,6 +271,10 @@ public class Form extends Screen {
         }
     }
 
+    boolean types() {
+        return focus != null && focus.types();
+    }
+
     void typed(char c) {
         if (focus != null && focus.typedIn(c)) {
             show();

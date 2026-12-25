@@ -330,6 +330,7 @@ public class Display {
 
     void loop() {
         int[] e = new int[3];
+        boolean typing = false;
         for (;;) {
             boolean busy = false;
             try {
@@ -338,6 +339,14 @@ public class Display {
                 busy |= Events.run();
                 paintNow();
                 busy |= runNext();
+                Displayable now;
+                synchronized (this) {
+                    now = shown;
+                }
+                if (typing != (now != null && now.types())) {
+                    typing = !typing;
+                    Phone.typing(typing);
+                }
             } catch (Throwable problem) {
                 problem.printStackTrace();
                 busy = true;
