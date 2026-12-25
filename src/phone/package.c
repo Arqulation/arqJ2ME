@@ -165,3 +165,9 @@ bool packageAttribute(const struct Package* package, const char* name, char* roo
 	}
 	return false;
 }
+
+void packageSums(const struct Package* package, uint32_t* jar, uint32_t* jad) {
+	const char* const text = package->descriptor;
+	*jar = (uint32_t) mz_crc32(MZ_CRC32_INIT, package->jar, package->jarSize);
+	*jad = text ? (uint32_t) mz_crc32(MZ_CRC32_INIT, (const uint8_t*) text, strlen(text)) : 0;
+}

@@ -24,6 +24,8 @@ bool packageOpen(struct Package* package, const uint8_t* data, size_t size, cons
 // A .jad that came beside the .jar
 void packageDescribe(struct Package* package, const uint8_t* jad, size_t size);
 void packageClose(struct Package* package);
+// The CRC-32s of its files, 0 for a .jad there isn't
+void packageSums(const struct Package* package, uint32_t* jar, uint32_t* jad);
 // An attribute's value in room, cut to fit; the descriptor's before the manifest's. False when neither has it.
 bool packageAttribute(const struct Package* package, const char* name, char* room, size_t size);
 

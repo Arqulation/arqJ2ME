@@ -5,7 +5,6 @@
 #include "files.h"
 #include "options.h"
 #include "phone/phone.h"
-#include "miniz.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -362,8 +361,8 @@ static const char* foundFile(char* path, size_t size) {
 }
 
 static void foundName(char* name, size_t size, const char* screen) {
-	uint32_t const jar = (uint32_t) mz_crc32(MZ_CRC32_INIT, package.jar, package.jarSize);
-	uint32_t const jad = package.descriptor ? (uint32_t) mz_crc32(MZ_CRC32_INIT, (const uint8_t*) package.descriptor, strlen(package.descriptor)) : 0;
+	uint32_t jar, jad;
+	packageSums(&package, &jar, &jad);
 	snprintf(name, size, "%08x-%u-%08x-%s", jar, (unsigned) package.jarSize, jad, screen);
 }
 
