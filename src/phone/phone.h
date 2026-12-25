@@ -95,6 +95,7 @@ struct Phone {
 	const struct Package* package;
 	struct Fonts* fonts;
 	int width, height, layout;
+	int missed;                        // attributes the game asked for and hasn't got
 	int16_t audio[FRAME_SAMPLES][2];   // the last frame's
 	struct Drawn* drawn;               // NULL when nobody wants to know
 	// Where the fields of the library's classes that C reads are
