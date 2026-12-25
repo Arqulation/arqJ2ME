@@ -36,7 +36,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Commands, forms, lists, text boxes, alerts and tickers
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
-- [x] Sound: Yamaha's MMF, its oldest kind of tune and its 4-bit recordings (with our instruments, not the file's)
+- [x] Sound: Yamaha's MMF, two of its three kinds of tune and its 4-bit recordings (with our instruments, not the file's)
 - [x] GameCanvas, sprites, tiled layers
 - [x] Connections and messages that fail at once and cleanly
 - [x] Every one of the 313 games gets to its first screens or further; games replay from save

@@ -429,7 +429,7 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 	return true;
 }
 
-// --- Yamaha's SMAF (.mmf): its Handyphone tunes, and its recordings. Worked out from files: how the bytes are laid out by
+// --- Yamaha's SMAF (.mmf): its tunes of two kinds, and its recordings. Worked out from files: how the bytes are laid out by
 // reading them, the lowest octave (36) from where it puts timpani and trombones. The voices a file brings along aren't
 // read: its tunes play with the instruments their numbers name.
 
@@ -551,6 +551,73 @@ static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, int
 	*end = last > *end ? last : *end;
 }
 
+// The second kind, much like MIDI: every note says how long it lasts, and drums are the parts with bank 125.
+static uint32_t smafLong(struct Track* t) {
+	uint32_t v = 0;
+	for (int i = 0; i < 4 && t->at < t->end; i++) {
+		uint8_t const c = *t->at++;
+		v = v << 7 | (c & 127);
+		if (c < 128) {
+			break;
+		}
+	}
+	return v;
+}
+
+static void smafMobileTrack(struct Writer* w, const uint8_t* head, struct Track t, uint64_t* end) {
+	uint64_t const step = (uint64_t) smafTicks(head[2]), gate = (uint64_t) smafTicks(head[3]);
+	int loudness[16];
+	bool rhythm[16];
+	for (int i = 0; i < 16; i++) {
+		loudness[i] = 64;
+		rhythm[i] = i == 9;
+	}
+	while (t.at < t.end && !w->failed) {
+		t.tick += smafLong(&t) * step;
+		uint64_t const now = t.tick * SOUND_CLOCK / 1000;
+		if (t.at >= t.end) {
+			break;
+		}
+		int const what = *t.at++, kind = what >> 4, part = what & 15;
+		if (what == 0xF0) {
+			size_t const length = smafLong(&t);
+			t.at += length < (size_t) (t.end - t.at) ? length : (size_t) (t.end - t.at);
+			continue;
+		}
+		if (what == 0xFF) {
+			if (t.at < t.end && *t.at++) {   // (the end)
+				break;
+			}
+			continue;
+		}
+		int const needs = kind == 8 || kind == 12 || kind == 13 ? 1 : 2;
+		if (kind < 8 || kind == 15 || t.end - t.at < needs) {
+			break;
+		}
+		int const a = t.at[0] & 127, b = needs > 1 ? t.at[1] & 127 : 0, channel = rhythm[part] ? 9 : part;
+		t.at += needs;
+		if (kind == 8 || kind == 9) {
+			loudness[part] = kind == 9 ? b : loudness[part];
+			uint64_t const until = (t.tick + smafLong(&t) * gate) * SOUND_CLOCK / 1000;
+			if (loudness[part]) {
+				put(w, now, 0x90 | channel, a, loudness[part]);
+				put(w, until, 0x80 | channel, a, 0);
+			}
+			*end = until > *end ? until : *end;
+		} else if (kind == 11 && !a) {
+			rhythm[part] = b == 125 || (part == 9 && b != 124);
+		} else if (kind == 11 && a != 32) {
+			put(w, now, 0xB0 | channel, a, b);
+		} else if (kind == 12 && !rhythm[part]) {
+			put(w, now, 0xC0 | channel, a, 0);
+		} else if (kind == 14) {
+			put(w, now, 0xE0 | channel, a, b);
+		}
+	}
+	uint64_t const last = t.tick * SOUND_CLOCK / 1000;
+	*end = last > *end ? last : *end;
+}
+
 static bool smafRecording(const uint8_t* at, const uint8_t* end, struct Tune* tune) {
 	static const uint16_t rates[5] = { 4000, 8000, 11025, 22050, 44100 };
 	static const uint8_t scales[8] = { 57, 57, 57, 57, 77, 102, 128, 153 };
@@ -586,12 +653,18 @@ static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 	size_t length = 0;
 	for (const uint8_t* at = data + 8; (at = smafChunk(at, all, "MTR", &length)); at += length) {
 		size_t notes = 0;
-		if (length < 6 || at[0] || !smafTicks(at[2]) || !smafTicks(at[3])) {   // (only the first of its kinds of track)
+		size_t const head = length && at[0] == 2 ? 20 : 6;   // (its packed kind, 1, isn't read)
+		if (length < head || at[0] & ~2 || !smafTicks(at[2]) || !smafTicks(at[3])) {
 			continue;
 		}
-		const uint8_t* const sequence = smafChunk(at + 6, at + length, "Mtsq", &notes);
+		const uint8_t* const sequence = smafChunk(at + head, at + length, "Mtsq", &notes);
 		if (sequence) {
-			smafTrack(&w, at, (struct Track) { sequence, sequence + notes, 0, 0 }, &channels, &end);
+			struct Track const track = { sequence, sequence + notes, 0, 0 };
+			if (at[0]) {
+				smafMobileTrack(&w, at, track, &end);
+			} else {
+				smafTrack(&w, at, track, &channels, &end);
+			}
 		}
 	}
 	if (w.count) {
