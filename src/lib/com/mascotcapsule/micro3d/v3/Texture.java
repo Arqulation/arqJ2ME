@@ -49,7 +49,8 @@ public class Texture {
         colors = colors <= 0 || colors > 1 << bits ? 1 << bits : colors;
         palette = new int[256];
         in.at = 14 + header;
-        for (int i = 0; i < colors && in.at + 4 <= from; i++) {
+        from = Math.max(from, in.at + colors * 4);      // (some games say the pixels start where the colors do)
+        for (int i = 0; i < colors; i++) {
             palette[i] = in.word() | 0xFF000000;
         }
         keyed = new int[256];
