@@ -6,6 +6,9 @@
 // Everything's in whole numbers, so it's the same on every host, and whatever a game asks for stays inside its
 // picture: coordinates are widened before they're added and cut to the clip before they're used.
 
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 #include "phone/phone.h"
 #include "vm/internal.h"
 
@@ -373,10 +376,25 @@ static const struct Turn { int8_t u0, v0, ux, vx, uy, vy; } turns[8] = {   // (u
 	[4] = { 0, 0, 0, 1, 1, 0 }, [5] = { 0, 1, 0, -1, 1, 0 }, [6] = { 1, 0, 0, 1, -1, 0 }, [7] = { 1, 1, 0, -1, -1, 0 },
 };
 
-// Two dots at a time: most pictures' are there or not, in runs, and few are blended
+// Two dots at a time, or four where there's NEON: most pictures' are there or not, in runs, and few are blended
 static inline void blitRow(uint32_t* to, const uint32_t* row, int64_t across, int64_t count) {
 	uint64_t const there = 0xFF000000FF000000u;
 	int64_t i = 0;
+#ifdef __aarch64__
+	for (; across == 1 && i + 4 <= count; i += 4) {
+		uint32x4_t const c = vld1q_u32(row + i), a = vshrq_n_u32(c, 24);
+		uint32x4_t const none = vceqzq_u32(a), all = vceqq_u32(a, vdupq_n_u32(255));
+		if (vminvq_u32(vorrq_u32(none, all))) {
+			vst1q_u32(to + i, vbslq_u32(all, c, vld1q_u32(to + i)));
+			continue;
+		}
+		for (int k = 0; k < 4; k++) {
+			if (row[i + k] >> 24) {
+				to[i + k] = blend(to[i + k], row[i + k]);
+			}
+		}
+	}
+#endif
 	for (; i + 2 <= count; i += 2) {
 		uint64_t c;
 		if (across == 1) {
