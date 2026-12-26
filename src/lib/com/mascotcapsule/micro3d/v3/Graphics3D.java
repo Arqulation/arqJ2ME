@@ -61,6 +61,7 @@ public class Graphics3D {
     private static final int MOST = 255 * 4;       // corners one command can have
 
     private Graphics target;
+    private Texture last;                          // a figure that was never given one gets the one used before it
     private final int[] place = new int[8];
     private static int[] depth;                    // shared, as only one's drawn on at a time
     private boolean deep;                          // something's been drawn since the depth was cleared
@@ -293,7 +294,11 @@ public class Graphics3D {
                 if ((blend != 0) != (pass == 1) || !figure.seen(i)) {
                     continue;
                 }
-                Texture t = figure.groupTexture[i] < 0 ? null : figure.texture(figure.groupTexture[i]);
+                Texture t = null;
+                if (figure.groupTexture[i] >= 0) {
+                    t = figure.texture(figure.groupTexture[i]);
+                    last = t = t == null ? last : t;
+                }
                 texture(0, t, (flags & Figure.KEYED) != 0, t == null ? 0 : 1);
                 if (t != null) {
                     size(t);
@@ -326,7 +331,10 @@ public class Graphics3D {
         int corners = Render.shapes(shapes, shapeNormals, shapeCoords, shapeColors, indices, lengths, command, count, vertices, v, normals, n, coords, t, colors, c,
             shade);
         light &= (command & PATTR_LIGHTING) != 0 && (command & PDATA_NORMAL_PER_FACE) != 0 && !flat;
-        boolean colored = kind <= 2 || kind <= 4 && (command & 0xC00) != 0;
+        last = texture != null ? texture : last;
+        // (Games say they give both and mean the texture)
+        boolean textured = texture != null && (kind == 5 || kind > 2 && (command & PDATA_TEXURE_COORD) == PDATA_TEXURE_COORD);
+        boolean colored = !textured && (kind <= 2 || kind <= 4 && (command & 0xC00) != 0);
         if ((command & PATTR_SPHERE_MAP) == 0 || flat || (command & PDATA_NORMAL_PER_FACE) == 0) {
             around = null;
         }
@@ -337,7 +345,6 @@ public class Graphics3D {
         }
         objects[Render.COORDS] = shapeCoords;
         objects[Render.COORDS + 1] = sphere;
-        boolean textured = texture != null && !colored && kind > 2;
         texture(0, textured ? texture : null, (command & PATTR_COLORKEY) != 0, 1);
         if (textured) {
             size(texture);

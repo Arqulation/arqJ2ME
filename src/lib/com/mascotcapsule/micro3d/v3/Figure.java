@@ -90,7 +90,7 @@ public class Figure {
             colorCount = in.half();
         }
         if (packed != 2 || (turned != 2 && turned != 0) || vertices > b.length || boneCount * 28 > b.length
-            || (faces[0] + faces[1] + faces[2] + faces[3]) / 4 > b.length || patterns * (textureCount + 1) * 4 > b.length) {
+            || (faces[0] + faces[1] + faces[2] + faces[3]) / 4 > b.length || patterns > b.length / 4 / (textureCount + 1)) {
             throw Bits.bad(b);
         }
         int[] table = new int[patterns * (textureCount + 1) * 2];

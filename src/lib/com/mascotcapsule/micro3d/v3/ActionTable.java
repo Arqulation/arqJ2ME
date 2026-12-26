@@ -41,7 +41,7 @@ public class ActionTable {
         actions = in.half();
         bones = in.half();
         in.at += 20;           // how many of each kind, and how long it all is
-        if (actions * (bones + 3) > b.length) {
+        if (actions > b.length / (bones + 2)) {
             throw Bits.bad(b);
         }
         frames = new int[actions];
