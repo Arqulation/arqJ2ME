@@ -583,12 +583,15 @@ struct Span { float x, y; float w; struct Plane iw; struct Plane v[V_ALL]; int f
 
 INLINE float on(const struct Plane* p, float x, float y) { return p->at + p->x * x + p->y * y; }
 
-// Pictures most games in 3D have: 256 colors, repeated, the nearest dot taken. PLAIN leaves the color as the picture's, TINTED multiplies.
+// Pictures most games in 3D have: repeated, the nearest dot taken. PLAIN leaves the color as the picture's, TINTED multiplies.
 enum Kind { KIND_ANY, KIND_PLAIN, KIND_TINTED };
+
+// What those are made of
+enum From { FROM_PALETTE, FROM_RGB, FROM_RGBA };
 
 // A row's dots from x to end. The switches are constants where it's called, so each kind has its own loop.
 INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, int64_t x, int64_t end, int64_t y, int units, bool shaded, bool simple,
-	enum Kind kind) {
+	enum Kind kind, enum From source) {
 	// (Copies, as what's drawn could be anywhere for all the compiler knows)
 	struct Texture pictures[UNITS];
 	for (int u = 0; u < units; u++) {
@@ -651,8 +654,9 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 				c = (struct Color) { (uint32_t) v[V_RED] >> 16, (uint32_t) v[V_GREEN] >> 16, (uint32_t) v[V_BLUE] >> 16, (uint32_t) v[V_ALPHA] >> 16 };
 			}
 			if (kind) {
-				uint32_t const from = colors[dots[((uint32_t) (v[V_COORDS + 1] >> COORD_BITS) & maskY) * wide + ((uint32_t) (v[V_COORDS] >> COORD_BITS) & maskX)]];
-				c = textured(c, from, kind == KIND_PLAIN ? FUNC_REPLACE : FUNC_MODULATE, format, 0);
+				size_t const at = ((uint32_t) (v[V_COORDS + 1] >> COORD_BITS) & maskY) * (size_t) wide + ((uint32_t) (v[V_COORDS] >> COORD_BITS) & maskX);
+				uint32_t const from = source == FROM_PALETTE ? colors[dots[at]] : colorAt(dots, NULL, source == FROM_RGB ? FORMAT_RGB : FORMAT_RGBA, at);
+				c = textured(c, from, kind == KIND_PLAIN ? FUNC_REPLACE : FUNC_MODULATE, source == FROM_PALETTE ? format : source == FROM_RGB ? FORMAT_RGB : FORMAT_RGBA, 0);
 			}
 			for (int u = 0; u < units && !kind; u++) {
 				const struct Texture* const t = &pictures[u];
@@ -661,7 +665,13 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 			if (c.a < threshold) {
 				goto next;
 			}
-			if (!simple) {
+			if (kind && !simple) {   // (then it's see-through by its alpha, on the screen)
+				if (c.a == 255) {
+					to[x] = 0xFF000000 | c.r << 16 | c.g << 8 | c.b;
+				} else if (c.a) {
+					to[x] = blended(c, to[x], BLEND_ALPHA, WRITE_COLOR | WRITE_ALPHA, true);
+				}
+			} else if (!simple) {
 				if (r->fog) {
 					c = fogged(c, (uint32_t) v[V_FOG] >> 16, r->fogColor);
 				}
@@ -738,14 +748,27 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 		s.v[i] = plane(a->v[i] * a->iw, b->v[i] * b->iw, c->v[i] * c->iw, k);
 	}
 	enum Kind kind = KIND_ANY;
-	if (simple && r->units == 1) {
+	enum From source = FROM_PALETTE;
+	bool const clear = !r->fog && r->opaque && r->blend == BLEND_ALPHA && (r->write & (WRITE_COLOR | WRITE_ALPHA)) == (WRITE_COLOR | WRITE_ALPHA);
+	if ((simple || clear) && r->units == 1) {
 		const struct Texture* const t = &r->t[0];
-		if (t->palette && t->repeatS && t->repeatT && !t->smooth && t->format >= FORMAT_RGB && (t->func == FUNC_MODULATE || t->func == FUNC_REPLACE)) {
+		if (t->repeatS && t->repeatT && !t->smooth && t->format >= FORMAT_RGB && (t->func == FUNC_MODULATE || t->func == FUNC_REPLACE)) {
 			// (White times a color is that color)
-			bool const white = same && a->color[0] >= 255 && a->color[1] >= 255 && a->color[2] >= 255 && a->color[3] >= 255;
+			bool white = true;
+			for (int i = 0; i < 4; i++) {
+				white = white && a->color[i] >= 255 && b->color[i] >= 255 && c->color[i] >= 255;
+			}
 			kind = white ? KIND_PLAIN : t->func == FUNC_MODULATE ? KIND_TINTED : KIND_ANY;
+			source = t->palette ? FROM_PALETTE : t->format == FORMAT_RGB ? FROM_RGB : FROM_RGBA;
+			if (white) {
+				for (int i = 0; i < 4; i++) {
+					s.v[i].at = 255;
+				}
+			}
 		}
 	}
+	#define ROW(shaded, simple, kind) (source == FROM_PALETTE ? row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_PALETTE) \
+		: source == FROM_RGB ? row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_RGB) : row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_RGBA))
 	for (; y < end; y++) {
 		int64_t from = r->x0, to = r->x1 - 1;
 		for (int i = 0; i < 3; i++) {
@@ -765,34 +788,42 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 		}
 		r->drawn += to + 1 - from;
 		if (kind == KIND_PLAIN) {
-			row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_PLAIN);
+			if (simple) {
+				ROW(false, true, KIND_PLAIN);
+			} else {
+				ROW(false, false, KIND_PLAIN);
+			}
 		} else if (kind == KIND_TINTED) {
 			if (same) {
-				row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_TINTED);
+				ROW(false, true, KIND_TINTED);
+			} else if (simple) {
+				ROW(true, true, KIND_TINTED);
 			} else {
-				row(r, &s, &z, from, to + 1, y, 1, true, true, KIND_TINTED);
+				ROW(true, false, KIND_TINTED);
 			}
 		} else if (simple && r->units == 1) {
 			if (same) {
-				row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_ANY);
+				row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_ANY, FROM_PALETTE);
 			} else {
-				row(r, &s, &z, from, to + 1, y, 1, true, true, KIND_ANY);
+				row(r, &s, &z, from, to + 1, y, 1, true, true, KIND_ANY, FROM_PALETTE);
 			}
 		} else if (simple && !r->units) {
 			if (same) {
-				row(r, &s, &z, from, to + 1, y, 0, false, true, KIND_ANY);
+				row(r, &s, &z, from, to + 1, y, 0, false, true, KIND_ANY, FROM_PALETTE);
 			} else {
-				row(r, &s, &z, from, to + 1, y, 0, true, true, KIND_ANY);
+				row(r, &s, &z, from, to + 1, y, 0, true, true, KIND_ANY, FROM_PALETTE);
 			}
 		} else if (r->units == 1) {
-			row(r, &s, &z, from, to + 1, y, 1, true, false, KIND_ANY);
+			row(r, &s, &z, from, to + 1, y, 1, true, false, KIND_ANY, FROM_PALETTE);
 		} else if (!r->units) {
-			row(r, &s, &z, from, to + 1, y, 0, true, false, KIND_ANY);
+			row(r, &s, &z, from, to + 1, y, 0, true, false, KIND_ANY, FROM_PALETTE);
 		} else {
-			row(r, &s, &z, from, to + 1, y, r->units, true, false, KIND_ANY);
+			row(r, &s, &z, from, to + 1, y, r->units, true, false, KIND_ANY, FROM_PALETTE);
 		}
 	}
 }
+
+#undef ROW
 
 struct View { float x, y, width, height, near, far; };
 
@@ -1018,6 +1049,8 @@ NATIVE(renderImage) {
 		float const v = c.i[FOG] == FOG_EXPONENTIAL ? exponential(-(double) g[2] * (away > 0 ? away : 0)) : g[1] != g[0] ? (g[1] - away) / (g[1] - g[0]) : away < g[1];
 		clear = (uint32_t) (limited(v, 0, 1) * 255 + 0.5f);
 	}
+	bool const repeatS = c.i[TEXTURE + 3], opaque = c.i[OPAQUE];
+	bool const over = opaque && blend == BLEND_REPLACE && write & WRITE_COLOR;
 	float const across = (float) wide / width, down = (float) high / height;
 	for (int64_t row = y0; row < y1; row++) {
 		int64_t v = (int64_t) (((float) row + 0.5f - y) * down);
@@ -1037,10 +1070,11 @@ NATIVE(renderImage) {
 			int64_t u = (int64_t) (((float) i + 0.5f - x) * across);
 			u = u < 0 ? 0 : u >= wide ? wide - 1 : u;
 			u = crop[0] + (crop[2] < 0 ? wide - 1 - u : u);
-			if (c.i[TEXTURE + 3]) {
+			if (u < 0 || u >= t.width) {
+				if (!repeatS) {
+					continue;
+				}
 				u = (u % t.width + t.width) % t.width;
-			} else if (u < 0 || u >= t.width) {
-				continue;
 			}
 			uint32_t const s = colorAt(t.data, t.palette, t.format, (size_t) (v * t.width + u));
 			struct Color color = { s >> 16 & 255, s >> 8 & 255, s & 255, over255((s >> 24) * alpha) };
@@ -1050,7 +1084,7 @@ NATIVE(renderImage) {
 			if (clear != 255) {
 				color = fogged(color, clear, (uint32_t) c.i[FOG_COLOR]);
 			}
-			to[i] = blended(color, to[i], blend, write, c.i[OPAQUE]);
+			to[i] = over ? 0xFF000000 | color.r << 16 | color.g << 8 | color.b : blended(color, to[i], blend, write, opaque);
 			if (depth && write & WRITE_DEPTH) {
 				depth[i] = deep;
 			}
