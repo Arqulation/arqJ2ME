@@ -9,6 +9,7 @@ import java.io.IOException;
 // A model: corners that follow bones, and faces with a color or a texture. The layout was worked out from the files games have.
 public class Figure {
     private static final int VERSION = 5;
+    private static final int SHORT = 4;    // the version with only a texture's faces, and no patterns
     private static final int PLAIN = 3;    // the version whose numbers aren't packed, without normals, colors or patterns
     private static final int[] SIZES = { 8, 10, 13, 16 };
 
@@ -64,7 +65,7 @@ public class Figure {
 
     private void load(byte[] b) {
         Bits in = new Bits(b, 4);
-        if (b[0] != 'M' || b[1] != 'B' || (b[2] != VERSION && b[2] != PLAIN)) {
+        if (b[0] != 'M' || b[1] != 'B' || (b[2] != VERSION && b[2] != SHORT && b[2] != PLAIN)) {
             throw Bits.bad(b);
         }
         if (b[2] == PLAIN) {
@@ -77,18 +78,24 @@ public class Figure {
         vertices = in.half();
         int[] faces = { 0, 0, in.half(), in.half() };      // with a color, of 3 and 4 corners, and with a texture
         int boneCount = in.half();
-        faces[0] = in.half();
-        faces[1] = in.half();
-        int textureCount = in.half();
-        patterns = in.half();
-        int colorCount = in.half();
+        boolean whole = b[2] == VERSION;
+        int textureCount = 1;
+        int colorCount = 0;
+        patterns = 1;
+        if (whole) {
+            faces[0] = in.half();
+            faces[1] = in.half();
+            textureCount = in.half();
+            patterns = in.half();
+            colorCount = in.half();
+        }
         if (packed != 2 || (turned != 2 && turned != 0) || vertices > b.length || boneCount * 28 > b.length
             || (faces[0] + faces[1] + faces[2] + faces[3]) / 4 > b.length || patterns * (textureCount + 1) * 4 > b.length) {
             throw Bits.bad(b);
         }
         int[] table = new int[patterns * (textureCount + 1) * 2];
         for (int i = 0; i < table.length; i++) {
-            table[i] = in.half();
+            table[i] = whole ? in.half() : faces[i];
         }
 
         rest = new float[vertices * 3];
@@ -136,8 +143,8 @@ public class Figure {
             }
             int flagBits = in.take(8);
             int cornerBits = in.take(8);
-            int partBits = in.take(8);
-            int numberBits = in.take(8);
+            int partBits = whole ? in.take(8) : 7;
+            int numberBits = whole ? in.take(8) : 0;
             if (flagBits > 24 || cornerBits > 16 || partBits > 15 || numberBits > 16) {
                 throw Bits.bad(b);
             }

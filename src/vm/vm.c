@@ -48,6 +48,23 @@ static bool startMain(struct Vm* vm, const struct VmConfig* config) {
 	return true;
 }
 
+// Whether the game's own classes name one of these
+static bool namesAny(const struct Vm* vm, const char* const* names) {
+	for (uint32_t i = FIRST_CLASS; names && i < vm->classCount; i++) {
+		const struct Class* const c = vm->classes[i];
+		for (uint32_t k = 1; !c->library && k < c->constantCount; k++) {
+			uint32_t const text = c->constants[k].tag == 7 ? c->constants[k].a : 0;
+			const char* const name = text && text < c->constantCount && c->constants[text].tag == 1 ? c->constants[text].v.s : NULL;
+			for (const char* const* n = names; name && *n; n++) {
+				if (!strcmp(*n, name)) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) {
 	struct Vm* const vm = calloc(1, sizeof(*vm));
 	if (!vm) {
@@ -68,12 +85,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 	uint32_t heapSize = config->heapSize;
 	bool good = heapSize >= 1 << 16 && !(heapSize & (heapSize - 1)) && loadProgram(vm, config);
 	if (good) {
-		bool big = false;
-		for (const char* const* name = config->bigFor; name && *name; name++) {
-			const struct Class* const c = findClass(vm, *name);
-			big |= c && c->linked;
-		}
-		heapSize <<= big;
+		heapSize <<= namesAny(vm, config->bigFor);
 		vm->blockSize = lay(vm, NULL, heapSize);
 		vm->s = calloc(1, vm->blockSize);
 		vm->mark = calloc(1, heapSize / 64);
