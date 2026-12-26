@@ -51,8 +51,9 @@ done. `tools/mktests.py` does the same for the test programs, and `tests/check.s
 
 ## License
 
-GPL-2.0-or-later: see [LICENSE](LICENSE). The phone's text is drawn with Inter, under the SIL Open Font
-License 1.1 (`arqulators/LICENSES/OFL-1.1.txt`).
+GPL-2.0-or-later: see [LICENSE](LICENSE). The phone's text is drawn with Inter, and its
+Chinese, Japanese and Korean letters (`src/phone/letters.bin`) are made from Noto Sans CJK (© 2014-2021 Adobe);
+both are under the SIL Open Font License 1.1 (`arqulators/LICENSES/OFL-1.1.txt`).
 
 The AMR decoder's trained tables (`src/phone/amr-tables.inc`) are from opencore-amr, under the Apache License 2.0
 (`LICENSES/Apache-2.0-opencore-amr.txt`); the decoder is arqJ2ME's own. That license goes with version 3 of the GPL

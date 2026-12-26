@@ -29,11 +29,11 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-# The phone's letters: the app's font, as a C array
+# The phone's letters: the app's font and the ones it hasn't, as C arrays
 set(fonts ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/app/fonts)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc
-	COMMAND ${CMAKE_COMMAND} "-DFONTS=${fonts}/Inter-Medium.otf|${fonts}/Inter-SemiBold.otf" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc -P ${fonts}/embed.cmake
-	DEPENDS ${fonts}/Inter-Medium.otf ${fonts}/Inter-SemiBold.otf ${fonts}/embed.cmake VERBATIM)
+	COMMAND ${CMAKE_COMMAND} "-DFONTS=${fonts}/Inter-Medium.otf|${fonts}/Inter-SemiBold.otf|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc -P ${fonts}/embed.cmake
+	DEPENDS ${fonts}/Inter-Medium.otf ${fonts}/Inter-SemiBold.otf ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin ${fonts}/embed.cmake VERBATIM)
 
 # The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
 add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
