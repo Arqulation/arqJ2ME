@@ -22,9 +22,9 @@ public class Vector3D {
     public final void unit() {
         double length = Math.sqrt((double) x * x + (double) y * y + (double) z * z);
         if (length > 0) {
-            x = Util3D.rounded(x * 4096 / length);
-            y = Util3D.rounded(y * 4096 / length);
-            z = Util3D.rounded(z * 4096 / length);
+            x = Util3D.rounded(x * (4096 / length));
+            y = Util3D.rounded(y * (4096 / length));
+            z = Util3D.rounded(z * (4096 / length));
         }
     }
 
