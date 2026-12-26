@@ -39,7 +39,7 @@ def main():
                     z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), f.read(), zipfile.ZIP_DEFLATED)
         if sys.argv[1:] == ["--expect"]:
             os.makedirs(os.path.join(TESTS, "expected"), exist_ok=True)
-            for name in ["Numbers", "Objects", "Texts", "Threads", "Garbage", "Speed", "Odd"]:
+            for name in ["Numbers", "Objects", "Texts", "Threads", "Garbage", "Speed", "Odd", "Markup"]:
                 # (-Xverify:none: the assembled ones have no stack maps; the heap is as the test's)
                 run = subprocess.run(["java", "-Xmx64m", "-XX:+UseSerialGC", "-Xss512k", "-XX:+UnlockDiagnosticVMOptions", "-XX:-BytecodeVerificationRemote",
                                       "-Duser.timezone=GMT", "-cp",

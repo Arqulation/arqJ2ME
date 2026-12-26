@@ -56,6 +56,8 @@ In the order games need them, from what a set of 313 calls:
 - [x] Motorola: vibration, backlight and Fun Lights, from its documents (no game here uses them)
 - [ ] Motorola's game classes, worked out from games that use them, when there are some
 - [ ] Sony Ericsson, when there's a game to check it with
+- [x] The XML reader of JSR 172 and 280 (SAX), checked against a desktop's
+- [ ] A place for files (JSR 75): the classes are there, but the phone says it has no memory for them
 
 ## 4. 3D, and speed
 

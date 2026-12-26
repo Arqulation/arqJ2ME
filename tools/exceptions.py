@@ -47,6 +47,13 @@ java.io UnsupportedEncodingException IOException 1
 java.io UTFDataFormatException IOException 1
 java.util EmptyStackException RuntimeException 0
 java.util NoSuchElementException RuntimeException 1
+javax.microedition.io.file ConnectionClosedException RuntimeException 1
+javax.microedition.io.file IllegalModeException RuntimeException 1
+javax.xml.parsers ParserConfigurationException Exception 1
+javax.xml.parsers FactoryConfigurationError Error 1
+org.xml.sax SAXException Exception 1
+org.xml.sax SAXNotRecognizedException SAXException 1
+org.xml.sax SAXNotSupportedException SAXException 1
 """
 
 for line in CLASSES.split("\n"):

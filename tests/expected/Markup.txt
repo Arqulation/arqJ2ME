@@ -1,0 +1,297 @@
+0
+  start
+  <font||
+    linked|||CDATA|a.png
+    null -1 null null
+  text ~  
+  <char||
+    x|||CDATA|1
+    y|||CDATA|2
+    1 -1 null null
+  >char||
+  text ~
+  <char||
+    x|||CDATA|<AB&"
+    <AB&" -1 null null
+  >char||
+  text ~
+  >font||
+  end
+  start
+  <font|font|
+    linked|linked||CDATA|a.png
+    null -1 null null
+  text ~  
+  <char|char|
+    x|x||CDATA|1
+    y|y||CDATA|2
+    1 -1 null null
+  >char|char|
+  text ~
+  <char|char|
+    x|x||CDATA|<AB&"
+    <AB&" -1 null null
+  >char|char|
+  text ~
+  >font|font|
+  end
+1
+  start
+  <a||
+    null -1 null null
+  text one & two {233} {55357}{56832} > ]] '<b>&amp;]]] three four
+  >a||
+  end
+  start
+  <a|a|
+    null -1 null null
+  text one & two {233} {55357}{56832} > ]] '<b>&amp;]]] three four
+  >a|a|
+  end
+2
+  start
+  ?go|there now
+  <a||
+    null -1 null null
+  ?x|
+  ?y|z 
+  >a||
+  ?done|yes
+  end
+  start
+  ?go|there now
+  <a|a|
+    null -1 null null
+  ?x|
+  ?y|z 
+  >a|a|
+  ?done|yes
+  end
+3
+  start
+  <a||
+    z|||CDATA|both: you & me
+    null -1 null null
+  text both: you & me!
+  >a||
+  end
+  start
+  <a|a|
+    z|z||CDATA|both: you & me
+    null -1 null null
+  text both: you & me!
+  >a|a|
+  end
+4
+  start
+  <a||
+    xmlns|||CDATA|urn:a
+    xml:lang|||CDATA|en
+    null -1 null null
+  <p:b||
+    xmlns:p|||CDATA|urn:b
+    p:x|||CDATA|1
+    x|||CDATA|2
+    2 -1 null null
+  <c||
+    null -1 null null
+  >c||
+  >p:b||
+  <d||
+    xmlns|||CDATA|
+    null -1 null null
+  >d||
+  >a||
+  end
+  start
+  +=urn:a
+  <a|a|urn:a
+    xml:lang|lang|http://www.w3.org/XML/1998/namespace|CDATA|en
+    null -1 null null
+  +p=urn:b
+  <p:b|b|urn:b
+    p:x|x|urn:b|CDATA|1
+    x|x||CDATA|2
+    2 -1 null 1
+  <c|c|urn:a
+    null -1 null null
+  >c|c|urn:a
+  >p:b|b|urn:b
+  -p
+  +=
+  <d|d|
+    null -1 null null
+  >d|d|
+  -
+  >a|a|urn:a
+  -
+  end
+5
+  start
+  <a||
+    x|||CDATA|tab here line
+    tab here line -1 null null
+  text ~~~
+  >a||
+  end
+  start
+  <a|a|
+    x|x||CDATA|tab here line
+    tab here line -1 null null
+  text ~~~
+  >a|a|
+  end
+6
+  start
+  <{233}t{233}||
+    {1078}|||CDATA|{969}
+    null -1 null null
+  text {252}{8364}
+  >{233}t{233}||
+  end
+  start
+  <{233}t{233}|{233}t{233}|
+    {1078}|{1078}||CDATA|{969}
+    null -1 null null
+  text {252}{8364}
+  >{233}t{233}|{233}t{233}|
+  end
+7
+  start
+  <a||
+    null -1 null null
+  <b||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  <b|b|
+    null -1 null null
+  refused
+8
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+9
+  start
+  <a||
+    null -1 null null
+  >a||
+  refused
+  start
+  <a|a|
+    null -1 null null
+  >a|a|
+  refused
+10
+  start
+  refused
+  start
+  refused
+11
+  start
+  refused
+  start
+  refused
+12
+  start
+  refused
+  start
+  refused
+13
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+14
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+15
+  start
+  refused
+  start
+  refused
+16
+  start
+  refused
+  start
+  refused
+17
+  start
+  refused
+  start
+  refused
+18
+  start
+  <a||
+    null -1 null null
+  >a||
+  refused
+  start
+  <a|a|
+    null -1 null null
+  >a|a|
+  refused
+19
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+20
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+21
+  start
+  <a||
+    null -1 null null
+  refused
+  start
+  <a|a|
+    null -1 null null
+  refused
+encodings
+  start
+  <a||
+    null -1 null null
+  text {233}{252}
+  >a||
+  end
+  start
+  <a||
+    null -1 null null
+  text {233}{8364}
+  >a||
+  end
+  start
+  <a||
+    null -1 null null
+  text {8364}
+  >a||
+  end
+44850 301
