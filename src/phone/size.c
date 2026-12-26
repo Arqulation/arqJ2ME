@@ -119,7 +119,8 @@ static int placed(const struct Drawn* d, bool fits) {
 }
 
 // The biggest size there's a picture just as wide as, and at least a third as high. Of those as wide, the one that's just
-// as high too, or else the nearest; a picture that's much lower doesn't say, so then it's the commonest.
+// as high too, or else the nearest; a picture that's much lower doesn't say, so then it's the commonest it
+// fits in, as it is for any in a game in 3D that isn't just about as high.
 // solid: it's a game in 3D, where pictures with sides that are powers of two are mostly what its models are painted with
 static int pictured(const struct Package* package, bool solid) {
 	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
@@ -153,9 +154,9 @@ static int pictured(const struct Package* package, bool solid) {
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
-	for (int i = 0; best >= 0 && !exact && highest * 4 < sizes[best].height * 3 && i < 3; i++) {
+	for (int i = 0; best >= 0 && !exact && (highest * 4 < sizes[best].height * 3 || (solid && highest + 4 < sizes[best].height)) && i < 3; i++) {
 		for (int k = 0; k < SIZES && sizes[best].width == often[i].width; k++) {
-			if (sizes[k].width == often[i].width && sizes[k].height == often[i].height) {
+			if (sizes[k].width == often[i].width && sizes[k].height == often[i].height && highest <= often[i].height) {
 				return k;
 			}
 		}
