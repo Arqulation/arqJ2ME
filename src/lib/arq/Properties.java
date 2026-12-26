@@ -13,6 +13,8 @@ public final class Properties {
         "microedition.encoding", "ISO-8859-1",
         "microedition.media.version", "1.1",
         "microedition.m3g.version", "1.1",
+        "microedition.io.file.FileConnection.version", "1.0",
+        "file.separator", "/",
         "supports.mixing", "true",
         "supports.audio.capture", "false",
         "supports.video.capture", "false",

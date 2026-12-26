@@ -224,7 +224,7 @@ struct Vm {
 	void* printUser;
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
-	const struct NativeName* natives[8];
+	const struct NativeName* natives[12];
 	bool tracing;               // log every exception made, caught or not (for the test programs)
 };
 
@@ -245,6 +245,8 @@ struct VmConfig {
 	const char* const* bigFor;   // for a game that names any of these classes the heap is twice heapSize; ends with a NULL, or NULL for none
 	const struct NativeName* const* natives;   // more native methods for the library, lists ending with a NULL one
 	size_t deviceSize;          // of the machine around this one: vm->device, a part of the block
+	const char* const* moreFor;  // for a game that names any of these classes it's moreSize bigger, or NULL for none
+	size_t moreSize;
 	void* user;                 // vm->user
 	void* printUser;            // print's and log's
 	void (*print)(void* user, const char* text, size_t length);

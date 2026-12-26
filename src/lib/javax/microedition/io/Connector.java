@@ -33,6 +33,9 @@ public class Connector {
         if (name.startsWith("resource:")) {
             return new arq.File(name);
         }
+        if (name.startsWith("file:")) {
+            return new arq.Storage(name, mode);
+        }
         if (name.startsWith("sms://") || name.startsWith("cbs://")) {
             return new arq.Messages(name);
         }

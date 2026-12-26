@@ -39,6 +39,9 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 	struct Vm* const vm = phone->vm;
 	if (!s->started) {
 		storeCheck(s->store);
+		if (phone->files) {
+			filesCheck(phone->files);
+		}
 		s->started = 1;
 	}
 	for (int key = 0; key < PHONE_KEYS; key++) {
@@ -190,11 +193,13 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	for (char* c = main; *c; c++) {
 		*c = *c == '.' ? '/' : *c;
 	}
-	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, soundNatives, nokiaNatives, renderNatives, NULL };
+	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, filesNatives, soundNatives, nokiaNatives, renderNatives, NULL };
 	static const char* const big[] = { "javax/microedition/m3g/Graphics3D", "com/mascotcapsule/micro3d/v3/Graphics3D", NULL };
+	static const char* const files[] = { "javax/microedition/io/file/FileConnection", "javax/microedition/io/file/FileSystemRegistry", NULL };
+	size_t const own = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t);
 	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize,
 		.startMs = config->startMs, .main = main, .natives = natives, .bigFor = big, .user = phone, .print = config->print, .log = config->log,
-		.printUser = config->user, .deviceSize = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t) };
+		.printUser = config->user, .deviceSize = own, .moreFor = files, .moreSize = FILES_SIZE };
 	soundTables();
 	phone->package = config->package;
 	phone->fonts = fontsOpen(config->width, config->height);
@@ -204,6 +209,7 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 		return NULL;
 	}
 	phone->state = phone->vm->device;
+	phone->files = phone->vm->deviceSize > own ? (uint8_t*) phone->state + own : NULL;
 	phone->state->width = phone->width = config->width;
 	phone->state->height = phone->height = config->height;
 	phone->state->layout = phone->layout = (int) config->layout;
@@ -228,14 +234,20 @@ bool phoneReset(struct Phone* phone, const struct PhoneConfig* config) {
 	char error[256];
 	size_t const size = vmStateSize(phone->vm);
 	uint8_t* const state = malloc(size);
-	uint8_t* const store = malloc(STORE_SIZE);
+	uint8_t* const store = malloc(STORE_SIZE + FILES_SIZE);
 	struct Phone* const again = state && store ? phoneOpen(config, error, sizeof(error)) : NULL;
 	bool good = again && vmStateSize(again->vm) == size;
 	if (good) {
 		vmSave(again->vm, state);
 		memcpy(store, phone->state->store, STORE_SIZE);
+		if (phone->files) {
+			memcpy(store + STORE_SIZE, phone->files, FILES_SIZE);
+		}
 		good = phoneLoad(phone, state, size);
 		memcpy(phone->state->store, store, STORE_SIZE);
+		if (phone->files) {
+			memcpy(phone->files, store + STORE_SIZE, FILES_SIZE);
+		}
 	}
 	phoneClose(again);
 	free(store);

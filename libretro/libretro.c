@@ -228,6 +228,69 @@ static void rumble(bool on) {
 	rumbling = on;
 }
 
+static void logLine(void* user, const char* text);
+
+// --- The phone's files, for a game that has any: a file of the core's own beside the save file, as it can be big and
+// RetroArch only keeps one. It's written when they've been left alone for a second, and at the end
+
+enum { FILES_WAIT = 60 };
+
+static char filesPath[4096];
+static uint32_t filesKept, filesSeen;
+static int filesWait;
+
+static void loadFiles(const char* game) {
+	const char* folder = NULL;
+	filesPath[0] = 0;
+	if (!phone->files || !game || !environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder) || !folder || !*folder) {
+		return;
+	}
+	const char* const slash = strrchr(game, '/');
+	const char* const name = slash ? slash + 1 : game;
+	const char* const dot = strrchr(name, '.');
+	int const length = snprintf(filesPath, sizeof(filesPath), "%s/%.*s.files", folder, (int) (dot && dot > name ? (size_t) (dot - name) : strlen(name)), name);
+	if (length < 0 || (size_t) length + 4 >= sizeof(filesPath)) {
+		filesPath[0] = 0;
+		return;
+	}
+	size_t size = 0;
+	uint8_t* const saved = arqReadFile(filesPath, &size);
+	if (saved && size <= FILES_SIZE) {
+		memcpy(phone->files, saved, size);
+	}
+	free(saved);
+	filesCheck(phone->files);
+	filesKept = filesSeen = filesChanges(phone->files);
+	filesWait = 0;
+}
+
+static void keepFiles(void) {
+	char path[sizeof(filesPath) + 4];
+	size_t const size = filesLength(phone->files);
+	snprintf(path, sizeof(path), "%s.new", filesPath);
+	FILE* const f = fopen(path, "wb");
+	bool good = f && fwrite(phone->files, 1, size, f) == size;
+	good = f && !fclose(f) && good;
+	filesKept = filesChanges(phone->files);
+	if (!good || rename(path, filesPath)) {
+		logLine(NULL, "the game's files couldn't be saved");
+		remove(path);
+	}
+}
+
+static void watchFiles(void) {
+	uint32_t const now = filesPath[0] ? filesChanges(phone->files) : 0;
+	if (!filesPath[0] || now == filesKept) {
+		return;
+	}
+	if (now != filesSeen) {
+		filesSeen = now;
+		filesWait = FILES_WAIT;
+	} else if (--filesWait <= 0) {
+		keepFiles();
+	}
+}
+
 void retro_run(void) {
 	input_poll_cb();
 	bool updated = false;
@@ -237,6 +300,7 @@ void retro_run(void) {
 	struct PhoneInput const in = readInput();
 	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
+	watchFiles();
 	askForKeyboard(phone->state->typing != 0);
 	rumble(rumbles && phone->state->vibrate > 0);
 	if (phone->vm->s->exited) {
@@ -361,6 +425,10 @@ static bool start(void) {
 void retro_unload_game(void) {
 	rumble(false);
 	askForKeyboard(false);
+	if (phone && filesPath[0] && filesChanges(phone->files) != filesKept) {
+		keepFiles();
+	}
+	filesPath[0] = 0;
 	phoneClose(phone);
 	phone = NULL;
 	packageClose(&package);
@@ -478,6 +546,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	describeInput();
+	loadFiles(game->path);
 	return true;
 }
 

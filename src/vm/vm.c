@@ -86,6 +86,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 	bool good = heapSize >= 1 << 16 && !(heapSize & (heapSize - 1)) && loadProgram(vm, config);
 	if (good) {
 		heapSize <<= namesAny(vm, config->bigFor);
+		vm->deviceSize += namesAny(vm, config->moreFor) ? config->moreSize : 0;
 		vm->blockSize = lay(vm, NULL, heapSize);
 		vm->s = calloc(1, vm->blockSize);
 		vm->mark = calloc(1, heapSize / 64);

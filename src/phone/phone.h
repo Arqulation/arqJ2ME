@@ -19,7 +19,7 @@ enum PhoneKey {
 // Whose phones' key codes: arq/Phone's CODES
 enum KeyLayout { LAYOUT_COMMON, LAYOUT_SIEMENS, LAYOUT_MOTOROLA, LAYOUT_LG, KEY_LAYOUTS };
 
-enum { STORE_SIZE = 256 << 10, EVENTS = 64, TYPED = 8, SOUNDS = 16, VOICES = 32 };
+enum { STORE_SIZE = 256 << 10, FILES_SIZE = 2 << 20, EVENTS = 64, TYPED = 8, SOUNDS = 16, VOICES = 32 };
 // (Sound's time goes in blocks of 49 samples, 900 a second)
 enum { SOUND_HZ = 44100, SOUND_CLOCK = 900, FRAME_SAMPLES = SOUND_HZ / 60 };
 
@@ -99,6 +99,7 @@ struct Drawn {
 struct Phone {
 	struct Vm* vm;
 	struct PhoneState* state;
+	uint8_t* files;                     // FILES_SIZE bytes of the state (files.c), NULL for a game that doesn't use them
 	const struct Package* package;
 	struct Fonts* fonts;
 	int width, height, layout;
@@ -129,7 +130,7 @@ bool phoneReset(struct Phone* phone, const struct PhoneConfig* config);
 
 static inline struct Phone* phoneOf(const struct Vm* vm) { return vm->user; }
 
-extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[], soundNatives[], nokiaNatives[], renderNatives[];
+extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[], filesNatives[], soundNatives[], nokiaNatives[], renderNatives[];
 
 void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b);
 
@@ -166,6 +167,10 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 
 // The record stores' memory (store.c): made good when it isn't what the phone wrote
 void storeCheck(uint8_t* store);
+// The files' memory: the same, how often it's changed, and how much of it there's to keep
+void filesCheck(uint8_t* files);
+uint32_t filesChanges(const uint8_t* files);
+size_t filesLength(const uint8_t* files);
 
 // Text (fonts.c). A font is its number: Font's style | size | face.
 struct Glyph { int16_t x, y, w, h, advance; const uint8_t* alpha; };   // x and y from the pen, on the baseline

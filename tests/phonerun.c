@@ -18,7 +18,7 @@
 //   -o PREFIX
 //   -s FILE         the sound, as 16-bit samples, two sides, 44100 a second
 //   -p              the sound as from the phone's own speaker
-//   -w FILE         the record stores, read before and written after
+//   -w FILE         the record stores, read before and written after, and the phone's files in FILE.files
 //   -r              every 16th frame's state is saved, and the frame after it has to be the same again
 //   -t -c           time taken, and the last state's checksum
 //   -q              nothing the game prints
@@ -111,6 +111,7 @@ int main(int argc, char** argv) {
 	const char* dumps = NULL;
 	const char* prefix = "frame";
 	const char* stores = NULL;
+	char filesPath[4096];
 	int frames = 600, budget = 400000, wrong = 0;
 	bool speaker = false, states = false, timed = false, sum = false, find = false, trace = false;
 	struct Drawn* drawn = NULL;
@@ -173,6 +174,12 @@ int main(int argc, char** argv) {
 			storeCheck(phone->state->store);
 		}
 		free(saved);
+		snprintf(filesPath, sizeof(filesPath), "%s.files", stores);
+		uint8_t* const kept = phone->files ? readFile(filesPath, &length) : NULL;
+		if (kept && length <= FILES_SIZE) {
+			memcpy(phone->files, kept, length);
+		}
+		free(kept);
 	}
 	size_t const stateSize = vmStateSize(phone->vm);
 	uint8_t* const before = malloc(stateSize);
@@ -240,6 +247,11 @@ int main(int argc, char** argv) {
 		if (f) {
 			fwrite(phone->state->store, 1, STORE_SIZE, f);
 			fclose(f);
+		}
+		FILE* const g = phone->files ? fopen(filesPath, "wb") : NULL;
+		if (g) {
+			fwrite(phone->files, 1, filesLength(phone->files), g);
+			fclose(g);
 		}
 	}
 	free(before);

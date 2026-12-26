@@ -4,9 +4,8 @@
 package javax.microedition.io.file;
 
 import java.util.Enumeration;
-import java.util.Vector;
 
-// The phone has no memory for files, so there's never a root, and Connector opens no file: address
+// The phone has the one root, and no slot for a card
 public class FileSystemRegistry {
     private FileSystemRegistry() {
     }
@@ -26,6 +25,6 @@ public class FileSystemRegistry {
     }
 
     public static Enumeration listRoots() {
-        return new Vector().elements();
+        return arq.Storage.roots();
     }
 }
