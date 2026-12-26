@@ -121,6 +121,18 @@ public class Graphics {
     }
 
     // Not MIDP's either: the picture as it is, for reading it back
+    // For Graphics3D: its picture's width and height, its clip and where its origin is
+    public static void place(Graphics g, int[] to) {
+        to[0] = g.width;
+        to[1] = g.height;
+        to[2] = Math.max(g.x0, 0);
+        to[3] = Math.max(g.y0, 0);
+        to[4] = Math.min(g.x1, g.width);
+        to[5] = Math.min(g.y1, g.height);
+        to[6] = g.tx;
+        to[7] = g.ty;
+    }
+
     public static int[] pixelsOf(Graphics g) {
         return g.pixels;
     }

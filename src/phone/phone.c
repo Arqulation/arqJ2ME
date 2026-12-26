@@ -190,7 +190,7 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	for (char* c = main; *c; c++) {
 		*c = *c == '.' ? '/' : *c;
 	}
-	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, soundNatives, nokiaNatives, NULL };
+	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, soundNatives, nokiaNatives, renderNatives, NULL };
 	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize,
 		.startMs = config->startMs, .main = main, .natives = natives, .user = phone, .print = config->print, .log = config->log,
 		.printUser = config->user, .deviceSize = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t) };

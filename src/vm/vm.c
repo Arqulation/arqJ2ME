@@ -61,7 +61,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 	vm->log = config->log;
 	vm->natives[0] = langNatives;
 	vm->natives[1] = ioNatives;
-	for (int i = 0; config->natives && config->natives[i] && i < 5; i++) {
+	for (int i = 0; config->natives && config->natives[i] && i < (int) (sizeof(vm->natives) / sizeof(*vm->natives)) - 2; i++) {
 		vm->natives[2 + i] = config->natives[i];
 	}
 	snprintf(vm->error, sizeof(vm->error), "out of memory");

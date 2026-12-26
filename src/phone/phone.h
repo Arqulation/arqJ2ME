@@ -129,7 +129,7 @@ bool phoneReset(struct Phone* phone, const struct PhoneConfig* config);
 
 static inline struct Phone* phoneOf(const struct Vm* vm) { return vm->user; }
 
-extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[], soundNatives[], nokiaNatives[];
+extern const struct NativeName phoneNatives[], graphicsNatives[], storeNatives[], soundNatives[], nokiaNatives[], renderNatives[];
 
 void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b);
 
