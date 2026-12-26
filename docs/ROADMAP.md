@@ -61,6 +61,7 @@ In the order games need them, from what a set of 313 calls:
 
 - [x] What the games here use of JSR-184 (M3G): five fetch its renderer once and never draw with it
 - [x] The rest of JSR-184: its scenes, files, animation and picking, and a renderer (src/phone/render.c), on our own test scenes
-- [ ] JSR-184 in games: none here draws with it yet. Mipmaps aren't there, which a game can ask about.
+- [x] JSR-184 in games: 160 tried, on ARM. They get twice the memory, as phones that drew in 3D had more
+- [ ] Mipmaps, which a game can ask about
 - [ ] Mascot Capsule, when there's a game to check it with
 - [ ] A recompiler, only if the slowest handheld needs one: measured, not guessed

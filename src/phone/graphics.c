@@ -77,6 +77,12 @@ static void note(struct Drawn* d, int64_t x0, int64_t y0, int64_t x1, int64_t y1
 	d->y1 = none || y1 > d->y1 ? (int) y1 : d->y1;
 }
 
+void noteView(struct Phone* phone, int64_t x0, int64_t y0, int64_t x1, int64_t y1) {
+	if (phone->drawn && x0 < x1 && y0 < y1) {
+		note(phone->drawn, x0, y0, x1, y1);
+	}
+}
+
 static void notePlaced(struct Placed* list, int64_t x, int64_t y, int64_t w, int64_t h) {
 	if (w < 96 || h < 64) {
 		return;

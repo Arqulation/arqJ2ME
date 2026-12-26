@@ -242,6 +242,7 @@ struct VmConfig {
 	int64_t startMs;
 	const char* main;
 	const char* argument;
+	const char* bigFor;       // with this class in use, the heap is twice heapSize; NULL for none
 	const struct NativeName* const* natives;   // more native methods for the library, lists ending with a NULL one
 	size_t deviceSize;          // of the machine around this one: vm->device, a part of the block
 	void* user;                 // vm->user

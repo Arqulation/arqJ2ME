@@ -117,7 +117,7 @@ void phoneClose(struct Phone* phone);
 // The screen the game was made for (size.c), by trying it for some seconds of its time; false when it doesn't show
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
 // Whose phones it was made for. FOUND_BY goes up when either would find something else for some game.
-enum { FOUND_BY = 1 };
+enum { FOUND_BY = 2 };
 enum KeyLayout phoneMaker(const struct PhoneConfig* config);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone
@@ -149,6 +149,7 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 	bool opaque);
 void drawSpan(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint32_t color);
 void payDrawing(struct Vm* vm, int64_t pixels);
+void noteView(struct Phone* phone, int64_t x0, int64_t y0, int64_t x1, int64_t y1);   // a part of the screen that's all drawn in 3D
 
 // Sound (sound.c)
 void soundTables(void);

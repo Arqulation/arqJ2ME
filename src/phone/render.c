@@ -1037,6 +1037,10 @@ NATIVE(renderClear) {
 			}
 		}
 		payDrawing(vm, (c.x1 - c.x0) * (c.y1 - c.y0));
+		uint32_t pixels;
+		if (arrayData(vm, objectAt(&c, PIXELS), &pixels) && c.stride == phoneOf(vm)->width && pixels == (uint32_t) (c.stride * phoneOf(vm)->height)) {
+			noteView(phoneOf(vm), c.x0, c.y0, c.x1, c.y1);
+		}
 	}
 	return NATIVE_OK;
 }
