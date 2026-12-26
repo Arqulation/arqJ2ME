@@ -31,7 +31,11 @@ public final class Class {
     // A name with no slash in front is beside the class
     public InputStream getResourceAsStream(String name) {
         if (name.startsWith("/")) {
-            name = name.substring(1);
+            int from = 1;       // (some games write two)
+            while (name.startsWith("/", from)) {
+                from++;
+            }
+            name = name.substring(from);
         } else {
             String of = getName();
             int dot = of.lastIndexOf('.');
