@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "phone/phone.h"
+#include "vm/internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,6 +86,35 @@ static void picture(const struct Phone* phone, const char* prefix, int frame) {
 	}
 }
 
+// -v's: every static number of a class at a frame
+static void showStatics(const struct Vm* vm, const char* list, int frame) {
+	for (const char* p = list; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL) {
+		char name[128];
+		int at = 0;
+		if (sscanf(p, "%d:%127[^,]", &at, name) != 2 || at != frame) {
+			continue;
+		}
+		printf("frame %d %s:", frame, name);
+		for (uint32_t i = 0; i < vm->classCount; i++) {
+			const struct Class* const c = vm->classes[i];
+			for (uint32_t f = 0; !strcmp(c->name, name) && f < c->fieldCount; f++) {
+				if (c->fields[f].flags & 8) {
+					int32_t const value = vm->statics[c->fields[f].at];
+					const char* const desc = c->fields[f].desc;
+					uint32_t length = 0;
+					const void* const data = value && desc[0] == '[' && (desc[1] == 'B' || desc[1] == 'I') ? arrayData((struct Vm*) vm, (Ref) value, &length) : NULL;
+					printf(" %s:%s=%d", c->fields[f].name, desc, value);
+					for (uint32_t n = 0; data && n < length && n < 256; n++) {
+						printf("%c%d", n ? ',' : '(', desc[1] == 'B' ? (int) ((const int8_t*) data)[n] : (int) ((const int32_t*) data)[n]);
+					}
+					printf(data ? ")" : "");
+				}
+			}
+		}
+		printf("\n");
+	}
+}
+
 static struct PhoneInput inputAt(const char* keys, int frame) {
 	static const char names[] = "0123456789*#udlrfabc";
 	struct PhoneInput in = { 0 };
@@ -108,6 +138,7 @@ int main(int argc, char** argv) {
 	struct PhoneConfig config = { .width = 240, .height = 320, .heapSize = 8 << 20, .startMs = 1000000000000, .print = print, .log = logLine };
 	FILE* sound = NULL;
 	const char* keys = NULL;
+	const char* watched = NULL;
 	const char* dumps = NULL;
 	const char* prefix = "frame";
 	const char* stores = NULL;
@@ -123,6 +154,7 @@ int main(int argc, char** argv) {
 		case 'f': frames = atoi(value); i++; break;
 		case 'b': budget = atoi(value); i++; break;
 		case 'k': keys = value; i++; break;
+		case 'v': watched = value; i++; break;
 		case 'd': dumps = value; i++; break;
 		case 'o': prefix = value; i++; break;
 		case 'w': stores = value; i++; break;
@@ -209,6 +241,7 @@ int main(int argc, char** argv) {
 		} else {
 			phoneFrame(phone, &in, budget);
 		}
+		showStatics(phone->vm, watched, frame);
 		if (sound) {
 			fwrite(phone->audio, 1, sizeof(phone->audio), sound);
 		}

@@ -207,6 +207,12 @@ bool vmRunning(const struct Vm* vm) {
 	return false;
 }
 
+// A game's loop reads the keys and then clears them. One that came between the two would be lost, and as a loop can be in
+// step with the frames, that would be every other one of them
+void vmPatience(struct Vm* vm) {
+	vm->s->patience = vm->s->budget;
+}
+
 void vmFrame(struct Vm* vm, int32_t budget) {
 	struct VmState* const s = vm->s;
 	// Work past the last frame's end comes off this one's, in this one's units
@@ -219,7 +225,11 @@ void vmFrame(struct Vm* vm, int32_t budget) {
 		// The time the next one wakes, as work to be done by then, rounded up
 		int64_t due = first ? ((first - start) * budget + TICKS_PER_FRAME - 1) / TICKS_PER_FRAME : budget;
 		due = due < budget ? due : budget;
-		if (!nextThread(vm)) {
+		bool const goesOn = s->patience > 0 && s->cut && s->threads[s->current].state == THREAD_READY && !s->threads[s->current].retake;
+		if (!goesOn) {
+			s->patience = 0;
+		}
+		if (!goesOn && !nextThread(vm)) {
 			s->used = due > s->used ? (int32_t) due : s->used + 1;
 			continue;
 		}
@@ -227,7 +237,10 @@ void vmFrame(struct Vm* vm, int32_t budget) {
 		turn = turn < 1 ? 1 : turn;
 		int32_t const room = due > s->used ? (int32_t) due - s->used : 1;
 		s->slice = s->left = turn < room ? turn : room;
+		s->cut = 1;
 		interpret(vm);
+		s->cut = s->cut && s->threads[s->current].state == THREAD_READY;   // (sleeping or waiting is giving it up too)
+		s->patience -= goesOn ? s->slice - s->left : 0;
 		s->used += s->slice - s->left > 0 ? s->slice - s->left : 1;
 		s->slice = s->left = 0;
 	}

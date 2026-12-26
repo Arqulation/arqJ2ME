@@ -219,7 +219,7 @@ NATIVE(threadSleep) {
 		return throwNew(vm, "java/lang/InterruptedException", NULL);
 	}
 	if (!ms) {
-		vm->s->left = 0;
+		vm->s->left = vm->s->cut = 0;
 		return NATIVE_OK;
 	}
 	t->state = THREAD_SLEEPING;
@@ -227,7 +227,7 @@ NATIVE(threadSleep) {
 	return NATIVE_SWITCH;
 }
 // The rest of its turn goes to the others (and the time with it, when there are none)
-NATIVE(threadYield) { vm->s->left = 0; return NATIVE_OK; }
+NATIVE(threadYield) { vm->s->left = vm->s->cut = 0; return NATIVE_OK; }
 NATIVE(threadInterrupt) {
 	struct Thread* const t = threadOf(vm, REF(0));
 	if (t) {

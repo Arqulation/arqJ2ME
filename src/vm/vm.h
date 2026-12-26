@@ -166,6 +166,8 @@ struct VmState {
 	int32_t used;               // of this frame's time, in the budget's units
 	int32_t budget;             // a frame's time, in the same
 	int32_t slice, left;        // what the thread that runs was given, and has left
+	int32_t cut;                // whether it was stopped in the middle of its work, and didn't give its turn up
+	int32_t patience;           // the work it may still do before the others get their turn (vmPatience)
 	int32_t current;            // the thread
 	int32_t exited, exitCode;
 
@@ -256,6 +258,9 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize);
 void vmClose(struct Vm* vm);
 // A 60th of a second, with budget units of the machine's work in it (about a byte of bytecode each)
 void vmFrame(struct Vm* vm, int32_t budget);
+// Something is about to be told to the program, as a key. A thread in the middle of its work goes on until it gives up its
+// turn, or for a frame at most, before the others hear of it
+void vmPatience(struct Vm* vm);
 bool vmRunning(const struct Vm* vm);
 // A save state always has the same size, for the same game and settings, and bytes, for the same run
 size_t vmStateSize(const struct Vm* vm);

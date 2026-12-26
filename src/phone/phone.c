@@ -31,6 +31,7 @@ void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b) {
 	if (s->eventCount < EVENTS) {
 		s->events[(s->eventAt + s->eventCount++) % EVENTS] = (struct PhoneEvent) { (int32_t) type, a, b };
 	}
+	vmPatience(vm);
 	unpark(vm);
 }
 
