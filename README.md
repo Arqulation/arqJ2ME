@@ -20,6 +20,8 @@ save states. Each ran for three minutes with keys at random without a crash; few
 - **Kept files:** a few games keep files on the phone, as worlds they've built. Those are in `<game>.files` in the save folder,
   beside the usual save.
 - **Keys in the app:** arrows and Return, F1 and F4 for the soft keys, Escape for the menu.
+- **Sticks:** the left one presses the directions, unless **Left Stick as D-Pad**, under Input, is off. The right one presses
+  2, 4, 6 and 8.
 - **Sound From**, under Audio, makes it sound as from the small speaker of a phone.
 
 ### Known problems

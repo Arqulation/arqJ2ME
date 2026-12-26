@@ -4,6 +4,7 @@
 #include "libretro.h"
 #include "files.h"
 #include "options.h"
+#include "stickdpad.h"
 #include "phone/phone.h"
 
 #include <stdio.h>
@@ -26,7 +27,7 @@ static retro_set_rumble_state_t rumbler;
 static bool rumbles, rumbling;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
-static bool arrowsAreNumbers, speaker;
+static bool arrowsAreNumbers, leftStick, speaker;
 
 // --- The options
 
@@ -53,6 +54,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
+	{ "arq_j2me_left_stick_dpad", "Left Stick as D-Pad", NULL,
+		"The left stick presses the D-pad too. Off: the game ignores the left stick.",
+		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 
@@ -73,6 +77,7 @@ static void readOptions(void) {
 	speaker = optionChoice(environ_cb, "arq_j2me_speaker", from, sizeof(from) / sizeof(*from), 0);
 	static const struct OptionChoice whether[] = { { "enabled", 1 }, { "disabled", 0 } };
 	rumbles = optionChoice(environ_cb, "arq_j2me_rumble", whether, sizeof(whether) / sizeof(*whether), 1);
+	leftStick = optionChoice(environ_cb, "arq_j2me_left_stick_dpad", whether, sizeof(whether) / sizeof(*whether), 1);
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
@@ -88,7 +93,7 @@ static const struct { unsigned button; enum PhoneKey key; const char* name; } bu
 	{ RETRO_DEVICE_ID_JOYPAD_L3, KEY_0 + 5, "5" }, { RETRO_DEVICE_ID_JOYPAD_R3, KEY_CLEAR, "Clear" },
 	{ RETRO_DEVICE_ID_JOYPAD_START, KEY_SOFT_LEFT, "Left Soft Key" }, { RETRO_DEVICE_ID_JOYPAD_SELECT, KEY_SOFT_RIGHT, "Right Soft Key" },
 };
-enum { BUTTONS = sizeof(buttons) / sizeof(*buttons), STICK_REACH = 16384 };
+enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
 
 static void describeInput(void) {
 	static struct retro_input_descriptor names[BUTTONS + 5];
@@ -96,10 +101,13 @@ static void describeInput(void) {
 	for (; n < BUTTONS; n++) {
 		names[n] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].button, buttons[n].name };
 	}
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
+	if (leftStick) {
+		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
+		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
+	}
 	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "4 / 6" };
 	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "2 / 8" };
+	names[n] = (struct retro_input_descriptor) { 0 };
 	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, names);
 }
 
@@ -109,11 +117,10 @@ static uint32_t direction(enum PhoneKey arrow, bool numbers) {
 	return 1u << (numbers ? number[arrow - KEY_UP] : arrow);
 }
 
-static uint32_t stick(unsigned index, bool numbers) {
-	int const x = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X);
-	int const y = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y);
-	return (x < -STICK_REACH ? direction(KEY_LEFT, numbers) : x > STICK_REACH ? direction(KEY_RIGHT, numbers) : 0) |
-		(y < -STICK_REACH ? direction(KEY_UP, numbers) : y > STICK_REACH ? direction(KEY_DOWN, numbers) : 0);
+// What a stick presses, from the directions it's held in (stickdpad.h)
+static uint32_t stick(unsigned held, bool numbers) {
+	return (held >> RETRO_DEVICE_ID_JOYPAD_LEFT & 1 ? direction(KEY_LEFT, numbers) : 0) | (held >> RETRO_DEVICE_ID_JOYPAD_RIGHT & 1 ? direction(KEY_RIGHT, numbers) : 0) |
+		(held >> RETRO_DEVICE_ID_JOYPAD_UP & 1 ? direction(KEY_UP, numbers) : 0) | (held >> RETRO_DEVICE_ID_JOYPAD_DOWN & 1 ? direction(KEY_DOWN, numbers) : 0);
 }
 
 // What's typed on a keyboard since the last frame, for text fields
@@ -163,7 +170,9 @@ static struct PhoneInput readInput(void) {
 			in.keys |= key >= KEY_UP && key <= KEY_RIGHT ? direction(key, arrowsAreNumbers) : 1u << key;
 		}
 	}
-	in.keys |= stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, arrowsAreNumbers) | stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, !arrowsAreNumbers);
+	in.keys |= leftStick ? stick(stickDpadHeld(input_state_cb, 0), arrowsAreNumbers) : 0;
+	in.keys |= stick(stickToDpad(input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
+		input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y)), !arrowsAreNumbers);
 	if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
 		int const x = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7FFF;
 		int const y = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) + 0x7FFF;
@@ -296,6 +305,7 @@ void retro_run(void) {
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
 		readOptions();
+		describeInput();
 	}
 	struct PhoneInput const in = readInput();
 	phone->speaker = speaker;
