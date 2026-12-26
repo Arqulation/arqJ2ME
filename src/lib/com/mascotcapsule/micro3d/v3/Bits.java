@@ -63,7 +63,11 @@ final class Bits {
         return half() | half() << 16;
     }
 
-    static RuntimeException bad() {
-        return new RuntimeException("not Mascot Capsule's");
+    static RuntimeException bad(byte[] b) {
+        String is = "";
+        for (int i = 0; i < 4 && i < b.length; i++) {
+            is += " " + (b[i] & 255);
+        }
+        return new RuntimeException("not Mascot Capsule's, or damaged:" + is);
     }
 }

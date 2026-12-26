@@ -9,6 +9,7 @@ import java.io.IOException;
 // The layout was worked out from the files games have.
 public class ActionTable {
     private static final int VERSION = 5;
+    private static final int NO_PATTERNS = 4;      // the version before is the same without them
 
     byte[] data;               // null once it's been thrown away
     private int actions;
@@ -23,7 +24,7 @@ public class ActionTable {
         try {
             load(b);
         } catch (ArrayIndexOutOfBoundsException e) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
     }
 
@@ -33,15 +34,15 @@ public class ActionTable {
 
     private void load(byte[] b) {
         Bits in = new Bits(b, 4);
-        if (b[0] != 'M' || b[1] != 'T' || b[2] != VERSION) {
-            throw Bits.bad();
+        if (b[0] != 'M' || b[1] != 'T' || (b[2] != VERSION && b[2] != NO_PATTERNS)) {
+            throw Bits.bad(b);
         }
         data = b;
         actions = in.half();
         bones = in.half();
         in.at += 20;           // how many of each kind, and how long it all is
         if (actions * (bones + 3) > b.length) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
         frames = new int[actions];
         at = new int[actions * (bones + 1)];
@@ -79,14 +80,16 @@ public class ActionTable {
                     keys(in, 4);
                     break;
                 default:
-                    throw Bits.bad();
+                    throw Bits.bad(b);
                 }
             }
             at[n++] = in.at;
-            keys(in, 6);
+            if (b[2] == VERSION) {
+                keys(in, 6);
+            }
         }
         if (in.at > b.length) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
     }
 
@@ -229,6 +232,9 @@ public class ActionTable {
 
     // Which patterns are to be seen at a frame, or -1 when it doesn't say
     final int pattern(int action, int time) {
+        if (data[2] != VERSION) {
+            return -1;
+        }
         int p = at[action * (bones + 1) + bones];
         int n = half(p) & 0xFFFF;
         int found = -1;

@@ -9,6 +9,7 @@ import java.io.IOException;
 // A model: corners that follow bones, and faces with a color or a texture. The layout was worked out from the files games have.
 public class Figure {
     private static final int VERSION = 5;
+    private static final int PLAIN = 3;    // the version whose numbers aren't packed, without normals, colors or patterns
     private static final int[] SIZES = { 8, 10, 13, 16 };
 
     // A face's own flags
@@ -53,7 +54,7 @@ public class Figure {
         try {
             load(b);
         } catch (ArrayIndexOutOfBoundsException e) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
     }
 
@@ -63,8 +64,12 @@ public class Figure {
 
     private void load(byte[] b) {
         Bits in = new Bits(b, 4);
-        if (b[0] != 'M' || b[1] != 'B' || b[2] != VERSION) {
-            throw Bits.bad();
+        if (b[0] != 'M' || b[1] != 'B' || (b[2] != VERSION && b[2] != PLAIN)) {
+            throw Bits.bad(b);
+        }
+        if (b[2] == PLAIN) {
+            loadPlain(b, in);
+            return;
         }
         int packed = in.take(8);
         int turned = in.take(8);
@@ -79,7 +84,7 @@ public class Figure {
         int colorCount = in.half();
         if (packed != 2 || (turned != 2 && turned != 0) || vertices > b.length || boneCount * 28 > b.length
             || (faces[0] + faces[1] + faces[2] + faces[3]) / 4 > b.length || patterns * (textureCount + 1) * 4 > b.length) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
         int[] table = new int[patterns * (textureCount + 1) * 2];
         for (int i = 0; i < table.length; i++) {
@@ -101,7 +106,7 @@ public class Figure {
             if (x == -64) {
                 int k = in.take(3);
                 if (k > 5) {
-                    throw Bits.bad();
+                    throw Bits.bad(b);
                 }
                 restNormals[i + k % 3] = k < 3 ? 1 : -1;
                 continue;
@@ -134,7 +139,7 @@ public class Figure {
             int partBits = in.take(8);
             int numberBits = in.take(8);
             if (flagBits > 24 || cornerBits > 16 || partBits > 15 || numberBits > 16) {
-                throw Bits.bad();
+                throw Bits.bad(b);
             }
             float[] own = null;
             if (colored) {
@@ -154,11 +159,11 @@ public class Figure {
                     for (int t = colored ? -1 : 0; t < (colored ? 0 : textureCount); t++) {
                         int n = table[(p * (textureCount + 1) + t + 1) * 2 + sides - 3];
                         for (; n > 0 && left > 0; n--, left--) {
-                            int flags = in.take(flagBits);
+                            int flags = in.take(flagBits) << (colored ? 1 : 0);    // (without KEYED)
                             for (int i = 0; i < sides; i++) {
                                 int v = in.take(cornerBits);
                                 if (v >= vertices) {
-                                    throw Bits.bad();
+                                    throw Bits.bad(b);
                                 }
                                 which[corner + i] = v;
                             }
@@ -178,13 +183,57 @@ public class Figure {
                     }
                 }
                 if (left != 0) {
-                    throw Bits.bad();
+                    throw Bits.bad(b);
                 }
             }
         }
         in.toByte();
         gather(group);
+        loadBones(b, in, boneCount);
+    }
 
+    private void loadPlain(byte[] b, Bits in) {
+        vertices = in.half();
+        int three = in.half();
+        int four = in.half();
+        int boneCount = in.half();
+        if (vertices * 6 + three * 14 + four * 18 + boneCount * 28 > b.length) {
+            throw Bits.bad(b);
+        }
+        patterns = 1;
+        rest = new float[vertices * 3];
+        restNormals = new float[vertices * 3];
+        for (int i = 0; i < rest.length; i++) {
+            rest[i] = (short) in.half();
+        }
+        corners = three * 3 + four * 4;
+        which = new int[corners];
+        coords = new short[corners * 2];
+        int[] group = new int[three + four];
+        groupPattern = new int[8];
+        groupTexture = new int[8];
+        groupFlags = new int[8];
+        for (int face = 0, corner = 0; face < group.length; face++) {
+            int sides = face < three ? 3 : 4;
+            int flags = in.half();
+            for (int i = 0; i < sides; i++) {
+                which[corner + i] = in.half();
+                if (which[corner + i] >= vertices) {
+                    throw Bits.bad(b);
+                }
+            }
+            for (int i = 0; i < sides * 2; i++) {
+                coords[corner * 2 + i] = (short) in.take(8);
+            }
+            corner += sides;
+            flags = ((flags & 2) != 0 ? KEYED : 0) | ((flags & 4) != 0 ? DOUBLE : 0);
+            group[face] = groupOf(0, 0, flags) << 3 | sides;
+        }
+        gather(group);
+        loadBones(b, in, boneCount);
+    }
+
+    private void loadBones(byte[] b, Bits in, int boneCount) {
         bones = new int[boneCount * 2];
         joints = new float[boneCount][];
         int owned = 0;
@@ -200,7 +249,7 @@ public class Figure {
             joints[i] = m;
         }
         if (owned != vertices) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
         positions = new float[vertices * 3];
         normals = new float[vertices * 3];

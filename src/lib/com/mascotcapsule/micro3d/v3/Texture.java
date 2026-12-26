@@ -22,7 +22,7 @@ public class Texture {
         try {
             load(b);
         } catch (ArrayIndexOutOfBoundsException e) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
     }
 
@@ -42,7 +42,7 @@ public class Texture {
         boolean down = h < 0;
         h = Math.abs(h);
         if (b[0] != 'B' || b[1] != 'M' || w < 1 || h < 1 || w > 1024 || h > 1024 || (bits != 8 && bits != 4 && bits != 1) || packed != 0) {
-            throw Bits.bad();
+            throw Bits.bad(b);
         }
         in.at = 46;
         int colors = in.word();
