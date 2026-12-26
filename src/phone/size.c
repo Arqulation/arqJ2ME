@@ -11,6 +11,7 @@
 
 #include "miniz.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 enum { WIDE = 480, HIGH = 640, FRAMES = 600, MORE_FRAMES = 1200, LEAST_FRAMES = 240, STILL_FRAMES = 360, BUDGET = 400000 };
@@ -170,10 +171,10 @@ static uint32_t trialKeys(int frame) {
 }
 
 // Whether the game does nothing but show one picture on this screen, whatever's pressed: "turn your phone", say
-static bool still(const struct PhoneConfig* config, int size) {
+static bool still(const struct PhoneConfig* config, int width, int height) {
 	struct PhoneConfig trial = *config;
-	trial.width = sizes[size].width;
-	trial.height = sizes[size].height;
+	trial.width = width;
+	trial.height = height;
 	trial.startMs = 1000000000000;
 	trial.print = NULL;
 	trial.log = NULL;
@@ -240,7 +241,42 @@ static int surrounded(const struct PhoneConfig* config, int board, struct Drawn*
 	return full ? k : board;
 }
 
+static bool startsWith(const char* text, const char* start) {
+	for (; *start; text++, start++) {
+		if ((*text | 32) != *start) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// What the game's own attributes say: true for its size, or else whether it's for a phone that's turned
+static bool stated(const struct Package* package, int* width, int* height, bool* turned) {
+	static const char* const measures[] = { "Nokia-MIDlet-Original-Display-Size", "SEMC-Screen-Size" };
+	static const char* const ways[] = { "Nokia-MIDlet-App-Orientation", "MIDlet-ScreenMode" };
+	char value[64];
+	for (int i = 0; i < 2; i++) {
+		int w = 0, h = 0;
+		if (packageAttribute(package, measures[i], value, sizeof(value)) && sscanf(value, "%4d , %4d", &w, &h) == 2 && w >= 96 && w <= 800 && h >= 64 && h <= 800) {
+			*width = w;
+			*height = h;
+			return true;
+		}
+	}
+	*turned = false;
+	for (int i = 0; i < 2 && !*turned; i++) {
+		if (packageAttribute(package, ways[i], value, sizeof(value))) {
+			*turned = startsWith(value, "landscape");
+		}
+	}
+	return false;
+}
+
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+	bool turned = false;
+	if (stated(config->package, width, height, &turned)) {
+		return true;
+	}
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -280,7 +316,7 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
-		if (sizes[best].width > sizes[best].height && sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width && still(config, best) && !still(config, k)) {
+		if (sizes[best].width > sizes[best].height && sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width && still(config, sizes[best].width, sizes[best].height) && !still(config, sizes[k].width, sizes[k].height)) {
 			best = k;
 			break;
 		}
@@ -288,8 +324,17 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (best >= 0) {
 		*width = sizes[best].width;
 		*height = sizes[best].height;
+	} else if (turned) {
+		*width = 640;   // most of those that say so were for phones like this
+		*height = 360;
 	}
-	return best >= 0;
+	// (Some that say so are for any phone, so what was found stays unless the game waits there to be turned)
+	if (best >= 0 && turned && *width < *height && still(config, *width, *height) && !still(config, *height, *width)) {
+		int const w = *width;
+		*width = *height;
+		*height = w;
+	}
+	return best >= 0 || turned;
 }
 
 // By the classes of its own a maker's phones had
