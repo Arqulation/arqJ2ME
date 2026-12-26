@@ -179,6 +179,8 @@ static void step(int32_t* level, int32_t rising, int attack, int decay, int sust
 	*level = *level < 0 ? 0 : *level > FULL ? FULL : *level;
 }
 
+static uint32_t hertz(uint32_t hz) { return (uint32_t) (((uint64_t) hz << 32) / SOUND_HZ); }
+
 // --- The voices tunes bring along: two or four waves that bend each other, as in Yamaha's chips. Times and depths are those
 // Yamaha gives for its chips of this kind; the detuning of a few cents is left out.
 enum { SILENT = 96 << 20 };
@@ -297,6 +299,68 @@ static bool playOwn(struct Voice* v, const uint8_t* d, int32_t pitch, int32_t ou
 	return alive;
 }
 
+// A block of a drum the chip has a recording of. Which recording is which drum was worked out from where tunes play them; the
+// sound is ours, at the file's speed, for as long as it says, fading as it says.
+static bool playDrum(struct PhoneState* s, struct Voice* v, const uint8_t* d, int32_t out[BLOCK], bool mute) {
+	static const struct { uint16_t from, to, sweep, usual; uint8_t noise, thin, loud; } made[8] = {
+		{ 170, 52, 22, 12000, 5, 0, 230 },   // bass drum
+		{ 260, 185, 25, 19000, 62, 0, 150 }, // snare
+		{ 150, 92, 60, 8000, 8, 0, 190 },    // tom
+		{ 0, 0, 1, 16000, 100, 1, 80 },      // (3 and 4 weren't met: hats)
+		{ 0, 0, 1, 16000, 100, 1, 80 },
+		{ 0, 0, 1, 16000, 100, 1, 64 },      // ride
+		{ 0, 0, 1, 14000, 100, 1, 110 },     // crash
+		{ 900, 700, 10, 16000, 50, 1, 110 }, // (others)
+	};
+	int const which = d[0] & 127, kind = which < 7 ? which : 7;
+	uint32_t const says = (uint32_t) (d[1] << 8 | d[2]), speed = says < 1000 ? 1000 : says > SOUND_HZ ? SOUND_HZ : says;
+	uint32_t const back = (uint32_t) (d[7] << 8 | d[8]), end = (uint32_t) (d[9] << 8 | d[10]);
+	bool const again = back < end;
+	uint32_t const ms = (again ? back : end) * 1000 / speed;
+	if (!v->beats) {
+		v->level[0] = v->level[1] = FULL;
+		v->quiet[0] = 0;
+		for (int i = 0; i < VOICES; i++) {   // (hit again, it starts again)
+			struct Voice* const o = &s->voices[i];
+			if (o != v && o->sound == v->sound && o->channel == v->channel && o->own == v->own && o->note == v->note && o->age - v->age < 0) {
+				o->sound = 0;
+			}
+		}
+	}
+	v->beats++;
+	int32_t const loud = v->level[0] >> 8, fixed = (d[6] >> 2) * (3 << 18);
+	int32_t const was = (int32_t) ((int64_t) loudness(v->quiet[0] + fixed) * loud >> 16);
+	step(&v->level[0], 0, 0, (int) ms + 1, again ? 40 : 0, 0, 0);
+	step(&v->level[1], 0, 0, made[kind].sweep * 3, 0, 0, 0);
+	int const rate = v->stage == RELEASED && !(d[3] & 8) ? d[4] >> 4 : d[3] >> 4;
+	if (rate) {
+		int32_t const next = v->quiet[0] + 356 * (4 << rate);
+		v->quiet[0] = next > SILENT ? SILENT : next;
+	}
+	int32_t const now = (int32_t) ((int64_t) loudness(v->quiet[0] + fixed) * (v->level[0] >> 8) >> 16), slope = (now - was) / BLOCK;
+	uint32_t const from = hertz(made[kind].from), to = hertz(made[kind].to), noises = hertz(speed);
+	uint32_t const tone = (uint32_t) ((to + (((uint64_t) (from - to) * (uint32_t) (v->level[1] >> 8)) >> 16)) * speed / made[kind].usual);
+	int const noise = made[kind].noise;
+	for (int n = 0; n < BLOCK && !mute; n++) {
+		uint32_t const at = v->phase[1];
+		v->phase[0] += tone;
+		v->phase[1] += noises;
+		if (v->phase[1] < at || noises == 0) {   // the next sample of what would be the recording
+			v->noise ^= v->noise << 13;
+			v->noise ^= v->noise >> 17;
+			v->noise ^= v->noise << 5;
+			int32_t const x = (int16_t) v->noise;
+			v->before[0][0] = v->before[0][1];
+			v->before[0][1] = made[kind].thin ? (x - v->last[0]) / 2 : x;
+			v->last[0] = x;
+		}
+		int32_t const hiss = v->before[0][0] + (int32_t) ((int64_t) (v->before[0][1] - v->before[0][0]) * (v->phase[1] >> 16) >> 16);
+		int32_t const y = (wave(v->phase[0]) * (100 - noise) + hiss * noise) / 100;
+		out[n] = (int32_t) ((int64_t) y * (was + slope * n) >> 16) * made[kind].loud / 100;
+	}
+	return v->quiet[0] < SILENT && (again || (uint32_t) v->beats * 1000 / SOUND_CLOCK < ms);
+}
+
 static struct Voice* freeVoice(struct PhoneState* s) {
 	struct Voice* best = &s->voices[0];
 	for (int i = 0; i < VOICES; i++) {
@@ -311,8 +375,6 @@ static struct Voice* freeVoice(struct PhoneState* s) {
 	}
 	return best;
 }
-
-static uint32_t hertz(uint32_t hz) { return (uint32_t) (((uint64_t) hz << 32) / SOUND_HZ); }
 
 static void press(struct PhoneState* s, int sound, int channel, int note, int velocity, int hz, int own) {
 	struct Voice* const v = freeVoice(s);
@@ -484,7 +546,7 @@ static void playVoice(const struct Vm* vm, struct PhoneState* s, struct Voice* v
 	if (v->own) {
 		const uint8_t* const d = ownVoice(vm, p, v->own);
 		int32_t const at = (v->note & 127) * 256 + (((int32_t) (c->bend & 16383) - 8192) * (c->range & 31) >> 5);
-		if (!d || !playOwn(v, d, at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at, out, mute)) {
+		if (!d || !(d[0] & FM_DRUM ? playDrum(s, v, d, out, mute) : playOwn(v, d, at < 0 ? 0 : at > 127 * 256 ? 127 * 256 : at, out, mute))) {
 			v->sound = 0;
 			return;
 		}

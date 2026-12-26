@@ -499,6 +499,26 @@ static void smafMessage(struct Voices* v, const uint8_t* m, size_t length) {
 		if (made < 31 && (out[1] & 7) > 1) {
 			return;
 		}
+	} else if (length >= 11 && m[0] == 0x43 && m[1] == 0x79 && m[2] == 6 && m[3] == 0x7F && m[4] == 1 && m[5] == 0x7D && m[9] == 1) {
+		// A drum that plays one of the chip's own recordings, which aren't there to be played: how it sounds is made up, but
+		// how fast, how long, how loud and how it fades are the file's
+		bank = m[5] << 8 | m[6];
+		program = m[7];
+		key = m[8];
+		uint8_t raw[16] = { 0 };
+		size_t made = 0;
+		for (size_t i = 10; i < length && made < 16; i++) {
+			if ((i - 10) & 7) {
+				raw[made++] = (uint8_t) ((m[i] & 127) | (m[i - ((i - 10) & 7)] << ((i - 10) & 7) & 128));
+			}
+		}
+		if (made < 16 || !(raw[15] & 128)) {
+			return;
+		}
+		out[0] = (uint8_t) (FM_DRUM | (raw[15] & 127));
+		memcpy(out + 1, raw, 2);        // its samples a second
+		memcpy(out + 3, raw + 4, 4);    // how it fades and how loud it is, as a wave's
+		memcpy(out + 7, raw + 11, 4);   // the samples where it goes back to, and from
 	} else {
 		return;
 	}

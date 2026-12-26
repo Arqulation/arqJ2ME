@@ -27,7 +27,7 @@ save states. Each ran for three minutes with keys at random without a crash; few
   them.
 - Games that need a server that's gone can't be played, and nothing is sent: a text message a game sends fails, as without
   a signal.
-- Yamaha MMF tunes use the instruments in the file, but not the drum recordings built into Yamaha's chips.
+- Yamaha MMF tunes use the instruments in the file. Drum recordings built into Yamaha's chips are replaced with our own drums, at the pitch, length and loudness the file gives.
 
 ## Legal
 

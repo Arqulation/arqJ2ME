@@ -158,7 +158,7 @@ enum { TONE_ON = 0xF1, TONE_OFF = 0xF2, TUNE_END = 0xFF };   // besides MIDI's o
 struct SoundEvent { uint32_t time; uint8_t status, a, b, voice; };   // voice: a note's, from 1, of those after the tune
 // Voices a tune brings along are after its end, FM_BYTES each, as Yamaha's sound chips had them: two bytes for all of it and seven
 // for each of four waves. One last event says how many, in its time.
-enum { FM_BYTES = 32, MOST_FM = 128, TUNE_VOICES = 0xF3 };
+enum { FM_BYTES = 32, MOST_FM = 128, TUNE_VOICES = 0xF3, FM_DRUM = 0x80 };   // (FM_DRUM: a recording of the chip's, and its number)
 enum TuneKind { TUNE_ANY, TUNE_TONES };
 struct Tune { uint8_t* data; size_t size; bool recorded; int32_t rate, ms; };
 bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
