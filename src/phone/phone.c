@@ -116,7 +116,7 @@ NATIVE(phoneLayout) { args[0] = (int32_t) ((uint32_t) phoneOf(vm)->state->layout
 NATIVE(phoneKeys) { args[0] = (int32_t) phoneOf(vm)->state->keys; return NATIVE_OK; }
 NATIVE(phoneVibrate) {
 	int const ms = args[0];
-	phoneOf(vm)->state->vibrate = ms > 0 ? (ms < 60000 ? ms : 60000) * 60 / 1000 + 1 : 0;
+	phoneOf(vm)->state->vibrate = ms > 0 ? (ms < 300000 ? ms : 300000) * 60 / 1000 + 1 : 0;
 	return NATIVE_OK;
 }
 NATIVE(phoneTyping) { phoneOf(vm)->state->typing = args[0]; return NATIVE_OK; }

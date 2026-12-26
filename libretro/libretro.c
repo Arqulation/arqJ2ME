@@ -22,6 +22,8 @@ enum { WIDEST = 480, TALLEST = 800, HEAP_SIZE = 8 << 20 };
 
 static struct Package package;
 static struct Phone* phone;
+static retro_set_rumble_state_t rumbler;
+static bool rumbles, rumbling;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
 static bool arrowsAreNumbers, speaker;
@@ -45,6 +47,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_keys", "Phone's Key Codes", NULL,
 		"Which maker's phones the arrows, fire and soft keys are like. Auto finds out which a game answers to. Applies when a game is loaded.",
 		NULL, "input", { { "auto", "Auto" }, { "nokia", "Nokia and Most Others" }, { "siemens", "Siemens" }, { "motorola", "Motorola" }, { "lg", "LG" }, { NULL, NULL } }, "auto" },
+	{ "arq_j2me_rumble", "Rumble", NULL,
+		"Whether the pad rumbles when the phone would vibrate.",
+		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
@@ -66,6 +71,8 @@ static void readOptions(void) {
 	static const struct OptionChoice arrows[] = { { "arrows", 0 }, { "numbers", 1 } };
 	static const struct OptionChoice from[] = { { "clean", 0 }, { "speaker", 1 } };
 	speaker = optionChoice(environ_cb, "arq_j2me_speaker", from, sizeof(from) / sizeof(*from), 0);
+	static const struct OptionChoice whether[] = { { "enabled", 1 }, { "disabled", 0 } };
+	rumbles = optionChoice(environ_cb, "arq_j2me_rumble", whether, sizeof(whether) / sizeof(*whether), 1);
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
@@ -213,6 +220,14 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
 
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
+static void rumble(bool on) {
+	if (on != rumbling && rumbler) {
+		rumbler(0, RETRO_RUMBLE_STRONG, on ? 0xC000 : 0);
+		rumbler(0, RETRO_RUMBLE_WEAK, on ? 0xC000 : 0);
+	}
+	rumbling = on;
+}
+
 void retro_run(void) {
 	input_poll_cb();
 	bool updated = false;
@@ -223,6 +238,7 @@ void retro_run(void) {
 	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
 	askForKeyboard(phone->state->typing != 0);
+	rumble(rumbles && phone->state->vibrate > 0);
 	if (phone->vm->s->exited) {
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 	}
@@ -343,6 +359,7 @@ static bool start(void) {
 }
 
 void retro_unload_game(void) {
+	rumble(false);
 	askForKeyboard(false);
 	phoneClose(phone);
 	phone = NULL;
@@ -447,6 +464,9 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	readOptions();
+	struct retro_rumble_interface pad = { 0 };
+	rumbler = environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &pad) ? pad.set_rumble_state : NULL;
+	rumbling = false;
 	if (!openPackage(game)) {
 		retro_unload_game();
 		return false;

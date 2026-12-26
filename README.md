@@ -23,7 +23,8 @@ save states. Each ran for three minutes with keys at random without a crash; few
 ### Known problems
 
 - Games that draw in 3D (JSR 184 and makers' own) don't run.
-- Few of Motorola's and Sony Ericsson's own classes are there, for want of games that use them.
+- Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
+  them.
 - Games that need a server that's gone can't be played, and nothing is sent: a text message a game sends fails, as without
   a signal.
 - Yamaha MMF tunes use the instruments in the file, but not the drum recordings built into Yamaha's chips.

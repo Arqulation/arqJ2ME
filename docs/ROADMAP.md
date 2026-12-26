@@ -53,7 +53,9 @@ In the order games need them, from what a set of 313 calls:
 - [x] Nokia: FullCanvas, DirectGraphics, its sounds, lights and vibration
 - [x] Siemens: its game, media and I/O classes, from its documents (six games check a part of them)
 - [x] Samsung, Sprint and Vodafone: what the games here call
-- [ ] Motorola and Sony Ericsson, when there's a game to check them with
+- [x] Motorola: vibration, backlight and Fun Lights, from its documents (no game here uses them)
+- [ ] Motorola's game classes, worked out from games that use them, when there are some
+- [ ] Sony Ericsson, when there's a game to check it with
 
 ## 4. 3D, and speed
 

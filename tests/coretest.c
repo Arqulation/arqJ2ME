@@ -87,6 +87,11 @@ static void typeText(void) {
 	}
 }
 
+static bool setRumble(unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
+	printf("FRAME %u RUMBLE %u %s %u\n", frame, port, effect == RETRO_RUMBLE_STRONG ? "strong" : "weak", strength);
+	return true;
+}
+
 static bool environment(unsigned cmd, void* data) {
 	switch (cmd) {
 	case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
@@ -117,6 +122,9 @@ static bool environment(unsigned cmd, void* data) {
 		return true;
 	case RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE:
 		printf("FRAME %u FAST-FORWARD %s\n", frame, ((const struct retro_fastforwarding_override*) data)->fastforward ? "on" : "off");
+		return true;
+	case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE:
+		((struct retro_rumble_interface*) data)->set_rumble_state = setRumble;
 		return true;
 	case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
 		pixelFormat = *(enum retro_pixel_format*) data;
