@@ -22,7 +22,7 @@ save states. Each ran for three minutes with keys at random without a crash; few
 
 ### Known problems
 
-- Games that draw in 3D (JSR 184 and makers' own) don't run.
+- 3D with JSR 184 is new, and has only drawn our own test scenes so far, not a game. Games that use a phone maker's own 3D don't run.
 - Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
   them.
 - Games that need a server that's gone can't be played, and nothing is sent: a text message a game sends fails, as without
