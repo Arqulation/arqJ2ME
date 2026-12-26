@@ -583,8 +583,22 @@ struct Span { float x, y; float w; struct Plane iw; struct Plane v[V_ALL]; int f
 
 INLINE float on(const struct Plane* p, float x, float y) { return p->at + p->x * x + p->y * y; }
 
+// Pictures most games in 3D have: 256 colors, repeated, the nearest dot taken. PLAIN leaves the color as the picture's, TINTED multiplies.
+enum Kind { KIND_ANY, KIND_PLAIN, KIND_TINTED };
+
 // A row's dots from x to end. The switches are constants where it's called, so each kind has its own loop.
-INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, int64_t x, int64_t end, int64_t y, int units, bool shaded, bool simple) {
+INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, int64_t x, int64_t end, int64_t y, int units, bool shaded, bool simple,
+	enum Kind kind) {
+	// (Copies, as what's drawn could be anywhere for all the compiler knows)
+	struct Texture pictures[UNITS];
+	for (int u = 0; u < units; u++) {
+		pictures[u] = r->t[u];
+	}
+	const uint8_t* const dots = kind ? r->t[0].data : NULL;
+	const uint32_t* const colors = kind ? r->t[0].palette : NULL;
+	uint32_t const maskX = kind ? (uint32_t) r->t[0].width - 1 : 0, maskY = kind ? (uint32_t) r->t[0].height - 1 : 0, wide = maskX + 1;
+	int const format = kind ? r->t[0].format : 0;
+	uint32_t const threshold = r->threshold;
 	uint32_t* const to = r->pixels + y * r->stride;
 	int32_t* const depth = r->depth && r->write & (WRITE_TEST | WRITE_DEPTH) ? r->depth + y * r->stride : NULL;
 	bool const test = r->write & WRITE_TEST, keep = r->write & WRITE_DEPTH;
@@ -636,11 +650,15 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 			if (shaded) {
 				c = (struct Color) { (uint32_t) v[V_RED] >> 16, (uint32_t) v[V_GREEN] >> 16, (uint32_t) v[V_BLUE] >> 16, (uint32_t) v[V_ALPHA] >> 16 };
 			}
-			for (int u = 0; u < units; u++) {
-				const struct Texture* const t = &r->t[u];
+			if (kind) {
+				uint32_t const from = colors[dots[((uint32_t) (v[V_COORDS + 1] >> COORD_BITS) & maskY) * wide + ((uint32_t) (v[V_COORDS] >> COORD_BITS) & maskX)]];
+				c = textured(c, from, kind == KIND_PLAIN ? FUNC_REPLACE : FUNC_MODULATE, format, 0);
+			}
+			for (int u = 0; u < units && !kind; u++) {
+				const struct Texture* const t = &pictures[u];
 				c = textured(c, sample(t, v[V_COORDS + u * 2], v[V_COORDS + 1 + u * 2], t->smooth), t->func, t->format, t->color);
 			}
-			if (c.a < r->threshold) {
+			if (c.a < threshold) {
 				goto next;
 			}
 			if (!simple) {
@@ -719,6 +737,15 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 	for (int i = V_FOG; i < V_COORDS + r->units * 2; i++) {
 		s.v[i] = plane(a->v[i] * a->iw, b->v[i] * b->iw, c->v[i] * c->iw, k);
 	}
+	enum Kind kind = KIND_ANY;
+	if (simple && r->units == 1) {
+		const struct Texture* const t = &r->t[0];
+		if (t->palette && t->repeatS && t->repeatT && !t->smooth && t->format >= FORMAT_RGB && (t->func == FUNC_MODULATE || t->func == FUNC_REPLACE)) {
+			// (White times a color is that color)
+			bool const white = same && a->color[0] >= 255 && a->color[1] >= 255 && a->color[2] >= 255 && a->color[3] >= 255;
+			kind = white ? KIND_PLAIN : t->func == FUNC_MODULATE ? KIND_TINTED : KIND_ANY;
+		}
+	}
 	for (; y < end; y++) {
 		int64_t from = r->x0, to = r->x1 - 1;
 		for (int i = 0; i < 3; i++) {
@@ -737,24 +764,32 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 			continue;
 		}
 		r->drawn += to + 1 - from;
-		if (simple && r->units == 1) {
+		if (kind == KIND_PLAIN) {
+			row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_PLAIN);
+		} else if (kind == KIND_TINTED) {
 			if (same) {
-				row(r, &s, &z, from, to + 1, y, 1, false, true);
+				row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_TINTED);
 			} else {
-				row(r, &s, &z, from, to + 1, y, 1, true, true);
+				row(r, &s, &z, from, to + 1, y, 1, true, true, KIND_TINTED);
+			}
+		} else if (simple && r->units == 1) {
+			if (same) {
+				row(r, &s, &z, from, to + 1, y, 1, false, true, KIND_ANY);
+			} else {
+				row(r, &s, &z, from, to + 1, y, 1, true, true, KIND_ANY);
 			}
 		} else if (simple && !r->units) {
 			if (same) {
-				row(r, &s, &z, from, to + 1, y, 0, false, true);
+				row(r, &s, &z, from, to + 1, y, 0, false, true, KIND_ANY);
 			} else {
-				row(r, &s, &z, from, to + 1, y, 0, true, true);
+				row(r, &s, &z, from, to + 1, y, 0, true, true, KIND_ANY);
 			}
 		} else if (r->units == 1) {
-			row(r, &s, &z, from, to + 1, y, 1, true, false);
+			row(r, &s, &z, from, to + 1, y, 1, true, false, KIND_ANY);
 		} else if (!r->units) {
-			row(r, &s, &z, from, to + 1, y, 0, true, false);
+			row(r, &s, &z, from, to + 1, y, 0, true, false, KIND_ANY);
 		} else {
-			row(r, &s, &z, from, to + 1, y, r->units, true, false);
+			row(r, &s, &z, from, to + 1, y, r->units, true, false, KIND_ANY);
 		}
 	}
 }

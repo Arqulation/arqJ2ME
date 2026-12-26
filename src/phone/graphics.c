@@ -423,6 +423,12 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 		uint32_t* const to = s->pixels + (y + j) * s->width + x;
 		const uint32_t* const row = from + j * down;
 		if (opaque && across == 1) {
+			if (i1 - i0 < 16 && s->pixels != whole) {   // (a call takes longer than so few dots)
+				for (int64_t i = i0; i < i1; i++) {
+					to[i] = row[i];
+				}
+				continue;
+			}
 			memmove(to + i0, row + i0, (size_t) (i1 - i0) * sizeof(*to));
 			continue;
 		}
