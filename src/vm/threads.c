@@ -87,11 +87,17 @@ static bool takeLock(struct Vm* vm, Ref object, int thread, uint32_t times) {
 
 bool lockObject(struct Vm* vm, Ref object) { return takeLock(vm, object, vm->s->current, 1); }
 
+// It goes straight to the next one that waits for it, as held no times yet: that one's own try then counts the first. Left
+// for whoever comes first, a thread that lets go of it and takes it again in one turn would keep the others out for good, as
+// a game that always paints did the thread that brings its keys
 static void lockIsFree(struct Vm* vm, Ref object) {
-	for (int i = 0; i < VM_THREADS; i++) {
+	for (int n = 1; n < VM_THREADS; n++) {
+		int const i = (vm->s->current + n) % VM_THREADS;
 		struct Thread* const t = &vm->s->threads[i];
 		if (t->state == THREAD_BLOCKED && t->on == object) {
 			t->state = THREAD_READY;
+			put32(vm, object + 4, (uint32_t) (i + 1));
+			return;
 		}
 	}
 }

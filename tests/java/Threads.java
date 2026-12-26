@@ -156,6 +156,33 @@ public class Threads {
         Thread.sleep(10);
         System.out.println(Slow.value);
         first.join();
+
+        // One that lets go of a lock and takes it again at once doesn't keep another out
+        final Object door = new Object();
+        final boolean[] over = new boolean[1];
+        final int[] work = new int[1];
+        Thread holder = new Thread() {
+            public void run() {
+                while (!over[0]) {
+                    synchronized (door) {
+                        for (int i = 0; i < 5000; i++) {
+                            work[0] += i;
+                        }
+                    }
+                }
+            }
+        };
+        holder.start();
+        Thread.sleep(20);
+        long since = System.currentTimeMillis();
+        for (int i = 0; i < 10; i++) {
+            synchronized (door) {
+                work[0]++;
+            }
+        }
+        over[0] = true;
+        holder.join();
+        System.out.println(System.currentTimeMillis() - since < 2000 ? "let in" : "kept out");
     }
 
     static class Slow {
