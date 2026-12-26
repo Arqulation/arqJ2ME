@@ -29,7 +29,7 @@ public class Image2D extends Object3D {
 
     Image2D(int format, int width, int height, boolean mutable, int each) {
         bytes(format);
-        check(width > 0 && height > 0);
+        check(width > 0 && height > 0 && width <= (1 << 26) / height);
         this.format = format;
         this.width = width;
         this.height = height;
