@@ -65,6 +65,15 @@ public final class Render {
     public static final int MOST_LIGHTS = 8;
     public static final int FLOATS = LIGHT + LIGHT_SIZE * MOST_LIGHTS;
 
+    // How Mascot Capsule's shapes are placed and lit
+    public static final int SHADE_MATRIX = 0;  // 3 rows of 4
+    public static final int SHADE_LIGHT = 12;  // direction 3, how bright, how bright all over, toon or not, its threshold, high and low
+    public static final int SHADE_DOT = 21;    // how much a dot is across and down (at a distance of 1, with a perspective)
+    public static final int SHADE_NEAR = 23;   // 0 without a perspective
+    public static final int SHADES = 24;
+
+    public static final int BLEND_TAKEN = 69;  // for BLEND: taken away from what's there
+
     private Render() {
     }
 
@@ -108,6 +117,16 @@ public final class Render {
     // The first triangle a ray (from 3, direction 3) meets before hit[0]: hit is how far, then the shares of the second and third corners;
     // corners has which they are. cull is of sides as CULL has it.
     public static native boolean pick(int[] indices, int[] lengths, float[] positions, int cull, boolean clockwise, float[] ray, float[] hit, int[] corners);
+
+    // Corners to the camera's side, with their colors and where they are on a picture of what's around: any of those may be null, and
+    // so may own (colors of theirs) and which (the vertex each is)
+    public static native void shade(float[] out, float[] colors, float[] sphere, float[] positions, float[] normals, float[] own, int[] which, int count,
+        float[] shade);
+
+    // A Mascot Capsule command's shapes as strips of 3 or 4, and how many corners they have. Points, lines and sprites, which face the
+    // camera, are on its side already.
+    public static native int shapes(float[] positions, float[] normals, float[] coords, float[] colors, int[] indices, int[] lengths, int command, int count,
+        int[] fromPositions, int p, int[] fromNormals, int n, int[] fromCoords, int t, int[] fromColors, int c, float[] shade);
 
     // Between an Image2D's bytes and 0xAARRGGBB
     public static native void unpack(int[] out, byte[] from, int format);

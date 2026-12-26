@@ -32,7 +32,7 @@ enum {
 	MOST_LIGHTS = 8, FLOATS = LIGHT + LIGHT_SIZE * MOST_LIGHTS,
 };
 enum { WRITE_TEST = 1, WRITE_DEPTH = 2, WRITE_COLOR = 4, WRITE_ALPHA = 8 };
-enum { BLEND_ALPHA = 64, BLEND_ADD, BLEND_MODULATE, BLEND_MODULATE2, BLEND_REPLACE };
+enum { BLEND_ALPHA = 64, BLEND_ADD, BLEND_MODULATE, BLEND_MODULATE2, BLEND_REPLACE, BLEND_TAKEN };
 enum { FOG_EXPONENTIAL = 80 };
 enum { FORMAT_ALPHA = 96, FORMAT_LUMINANCE, FORMAT_LUMINANCE_ALPHA, FORMAT_RGB, FORMAT_RGBA };
 enum { LIGHT_AMBIENT = 128, LIGHT_DIRECTIONAL, LIGHT_OMNI, LIGHT_SPOT };
@@ -547,6 +547,8 @@ INLINE uint32_t blended(struct Color c, uint32_t d, int blend, int write, bool o
 		c = (struct Color) { over255(c.r * r), over255(c.g * g), over255(c.b * b), over255(c.a * a) };
 	} else if (blend == BLEND_MODULATE2) {
 		c = (struct Color) { least(over255(c.r * r) * 2), least(over255(c.g * g) * 2), least(over255(c.b * b) * 2), least(over255(c.a * a) * 2) };
+	} else if (blend == BLEND_TAKEN) {
+		c = (struct Color) { r > c.r ? r - c.r : 0, g > c.g ? g - c.g : 0, b > c.b ? b - c.b : 0, a };
 	}
 	uint32_t const color = write & WRITE_COLOR ? c.r << 16 | c.g << 8 | c.b : d & 0xFFFFFF;
 	return color | (opaque ? 255u : write & WRITE_ALPHA ? c.a : a) << 24;
@@ -1314,6 +1316,191 @@ NATIVE(renderBones) {
 	return NATIVE_OK;
 }
 
+// --- Mascot Capsule's shapes
+
+enum { SHADE_LIGHT = 12, SHADE_DOT = 21, SHADE_NEAR = 23, SHADES = 24 };
+
+static void placed(const float* m, const float* p, float* to) {
+	for (int j = 0; j < 3; j++) {
+		to[j] = m[j * 4] * p[0] + m[j * 4 + 1] * p[1] + m[j * 4 + 2] * p[2] + m[j * 4 + 3];
+	}
+}
+
+// (out, colors, sphere, positions, normals, own, which, count, shade)
+NATIVE(renderShade) {
+	uint32_t vertexCount, have, whichCount;
+	int64_t const n = args[7];
+	const float* const s = floats(vm, REF(8), SHADES);
+	const float* const from = array(vm, REF(3), T_FLOAT, &vertexCount);
+	const float* const normals = array(vm, REF(4), T_FLOAT, &have);
+	const int32_t* const which = array(vm, REF(6), T_INT, &whichCount);
+	vertexCount /= 3;
+	if (!s || !from || n < 0 || n > 1 << 24 || (which ? n > whichCount : n > vertexCount) || !normals || have / 3 < vertexCount) {
+		return bad(vm);
+	}
+	float* const out = floats(vm, REF(0), (uint32_t) n * 3);
+	float* const colors = REF(1) ? floats(vm, REF(1), (uint32_t) n * 3) : NULL;
+	float* const sphere = REF(2) ? floats(vm, REF(2), (uint32_t) n * 2) : NULL;
+	const float* const own = REF(5) ? floats(vm, REF(5), (uint32_t) n * 3) : NULL;
+	if (!out || (REF(1) && !colors) || (REF(2) && !sphere) || (REF(5) && !own)) {
+		return bad(vm);
+	}
+	const float* const l = s + SHADE_LIGHT;
+	for (int64_t i = 0; i < n; i++) {
+		int64_t const v = which ? which[i] : i;
+		if (v < 0 || v >= vertexCount) {
+			return bad(vm);
+		}
+		placed(s, from + v * 3, out + i * 3);
+		if (!colors && !sphere) {
+			continue;
+		}
+		const float* const k = normals + v * 3;
+		float turned[3];
+		for (int j = 0; j < 3; j++) {
+			turned[j] = s[j * 4] * k[0] + s[j * 4 + 1] * k[1] + s[j * 4 + 2] * k[2];
+		}
+		normalize(turned);
+		if (colors) {
+			float const facing = -dot(turned, l);
+			float bright = limited(l[4] + l[3] * (facing > 0 ? facing : 0), 0, 1);
+			bright = l[5] != 0 ? bright >= l[6] ? l[7] : l[8] : bright;
+			for (int j = 0; j < 3; j++) {
+				colors[i * 3 + j] = own ? own[i * 3 + j] * bright : bright;
+			}
+		}
+		if (sphere) {
+			sphere[i * 2] = turned[0] * 0.5f + 0.5f;
+			sphere[i * 2 + 1] = turned[1] * 0.5f + 0.5f;
+		}
+	}
+	vm->s->left -= 40 + (int32_t) n * (colors || sphere ? 16 : 8);
+	return NATIVE_OK;
+}
+
+enum { SHAPE_POINTS = 1, SHAPE_LINES, SHAPE_TRIANGLES, SHAPE_QUADS, SHAPE_SPRITES };
+
+// count numbers from an array, or NULL when it hasn't as many
+static const int32_t* some(const struct Vm* vm, Ref ref, int32_t from, int64_t count) {
+	uint32_t length;
+	const int32_t* const d = array(vm, ref, T_INT, &length);
+	return d && from >= 0 && from + count <= length ? d + from : NULL;
+}
+
+// (positions, normals, coords, colors, indices, lengths, command, count, from and where for each of the first four, shade)
+NATIVE(renderShapes) {
+	uint32_t const command = (uint32_t) args[6];
+	int const kind = (int) (command >> 24), n = args[7];
+	if (kind < SHAPE_POINTS || kind > SHAPE_SPRITES || n < 1 || n > 255) {
+		return bad(vm);
+	}
+	int const given = kind == SHAPE_SPRITES ? 1 : kind, sides = kind == SHAPE_TRIANGLES ? 3 : 4;
+	bool const flat = kind != SHAPE_TRIANGLES && kind != SHAPE_QUADS;
+	uint32_t const corners = (uint32_t) (n * sides);
+	float* const positions = floats(vm, REF(0), corners * 3);
+	float* const normals = floats(vm, REF(1), corners * 3);
+	float* const coords = floats(vm, REF(2), corners * 2);
+	float* const colors = floats(vm, REF(3), corners * 3);
+	uint32_t indexCount, lengthCount;
+	int32_t* const indices = array(vm, REF(4), T_INT, &indexCount);
+	int32_t* const lengths = array(vm, REF(5), T_INT, &lengthCount);
+	const float* const s = floats(vm, REF(16), SHADES);
+	if (!positions || !normals || !coords || !colors || indexCount < corners || lengthCount < (uint32_t) n || !s) {
+		return bad(vm);
+	}
+	int const normalKind = flat ? 0 : (int) (command >> 8 & 3), colorKind = (int) (command >> 10 & 3), coordKind = (int) (command >> 12 & 3);
+	const int32_t* const p = some(vm, REF(8), args[9], n * given * 3);
+	const int32_t* const k = normalKind >= 2 ? some(vm, REF(10), args[11], n * (normalKind == 3 ? given : 1) * 3) : NULL;
+	bool const mapped = kind == SHAPE_SPRITES ? coordKind != 0 : !flat && coordKind == 3;
+	const int32_t* const t = mapped ? some(vm, REF(12), args[13], kind == SHAPE_SPRITES ? (coordKind == 1 ? 8 : n * 8) : n * given * 2) : NULL;
+	const int32_t* const c = colorKind ? some(vm, REF(14), args[15], colorKind == 1 ? 1 : n) : NULL;
+	if (!p || (normalKind >= 2 && !k) || (mapped && !t) || (colorKind && !c)) {
+		return throwNew(vm, "java/lang/IllegalArgumentException", NULL);
+	}
+	bool const deep = s[SHADE_NEAR] > 0;
+	for (int i = 0; i < n; i++) {
+		float* const at = positions + i * sides * 3;
+		float* const uv = coords + i * sides * 2;
+		int const first = i * sides;
+		lengths[i] = sides;
+		for (int j = 0; j < sides; j++) {
+			// (A strip goes across, a face with four corners goes round)
+			indices[first + j] = first + (!flat && sides == 4 && j >= 2 ? 5 - j : j);
+			uint32_t const rgb = c ? (uint32_t) c[colorKind == 1 ? 0 : i] : 0xFFFFFF;
+			for (int q = 0; q < 3; q++) {
+				colors[(first + j) * 3 + q] = (float) (rgb >> (16 - q * 8) & 255) / 255;
+				normals[(first + j) * 3 + q] = k ? (float) k[(normalKind == 3 ? first + j : i) * 3 + q] : 0;
+			}
+		}
+		if (!flat) {
+			for (int j = 0; j < sides * 3; j++) {
+				at[j] = (float) p[first * 3 + j];
+			}
+			for (int j = 0; j < sides * 2; j++) {
+				uv[j] = t ? (float) t[first * 2 + j] : 0;
+			}
+			continue;
+		}
+		float ends[2][3];
+		for (int j = 0; j < 2; j++) {
+			const int32_t* const e = p + (i * given + (kind == SHAPE_LINES ? j : 0)) * 3;
+			placed(s, (float[3]) { (float) e[0], (float) e[1], (float) e[2] }, ends[j]);
+		}
+		// How far each corner is from its end, across and down
+		float x[4], y[4];
+		if (kind == SHAPE_SPRITES) {
+			const int32_t* const g = t ? t + (coordKind == 1 ? 0 : i * 8) : (const int32_t[8]) { 0 };
+			float const z = ends[0][2];
+			bool const inDots = g[7] & 1, still = g[7] & 2;
+			float w = (float) g[0] / 2, h = (float) g[1] / 2;
+			if (inDots) {
+				float const away = !deep ? 1 : still ? z : s[SHADE_NEAR];
+				w *= s[SHADE_DOT] * away;
+				h *= s[SHADE_DOT + 1] * away;
+			} else if (still && deep) {
+				w *= z / s[SHADE_NEAR];
+				h *= z / s[SHADE_NEAR];
+			}
+			double const angle = (g[2] & 4095) * (3.14159265358979323846 / 2048);
+			float const sine = (float) mathSin(angle), cosine = (float) mathCos(angle);
+			for (int j = 0; j < 4; j++) {
+				float const a = j & 1 ? w : -w, b = j & 2 ? h : -h;
+				x[j] = a * cosine - b * sine;
+				y[j] = a * sine + b * cosine;
+				uv[j * 2] = (float) g[j & 1 ? 5 : 3];
+				uv[j * 2 + 1] = (float) g[j & 2 ? 6 : 4];
+			}
+		} else {
+			// Half a dot to each side, for a line along it
+			float const za = deep ? ends[0][2] : 1, zb = deep ? ends[1][2] : 1;
+			float along[2] = { 1, 0 };
+			if (kind == SHAPE_LINES && za > 0 && zb > 0 && s[SHADE_DOT] != 0 && s[SHADE_DOT + 1] != 0) {
+				float const dx = (ends[1][0] / zb - ends[0][0] / za) / s[SHADE_DOT], dy = (ends[1][1] / zb - ends[0][1] / za) / s[SHADE_DOT + 1];
+				float const length = sqrtf(dx * dx + dy * dy);
+				along[0] = length > 0 ? dx / length : 1;
+				along[1] = length > 0 ? dy / length : 0;
+			}
+			for (int j = 0; j < 4; j++) {
+				float const away = (j & 1 ? zb : za) * 0.5f, a = j & 1 ? away : -away, b = j & 2 ? away : -away;
+				x[j] = (along[0] * a - along[1] * b) * s[SHADE_DOT];
+				y[j] = (along[1] * a + along[0] * b) * s[SHADE_DOT + 1];
+				uv[j * 2] = uv[j * 2 + 1] = 0;
+			}
+		}
+		for (int j = 0; j < 4; j++) {
+			at[j * 3] = ends[j & 1][0] + x[j];
+			at[j * 3 + 1] = ends[j & 1][1] + y[j];
+			at[j * 3 + 2] = ends[j & 1][2];
+		}
+	}
+	if ((uint32_t) n < lengthCount) {
+		lengths[n] = 0;
+	}
+	vm->s->left -= 40 + (int32_t) corners * 12;
+	args[0] = (int32_t) corners;
+	return NATIVE_OK;
+}
+
 // --- What a ray meets
 
 // (indices, lengths, positions, cull, clockwise, ray, hit, corners)
@@ -1486,6 +1673,8 @@ const struct NativeName renderNatives[] = {
 	{ "arq/Render.mix([FLjava/lang/Object;IIF[FFZ)V", renderMix },
 	{ "arq/Render.bone([F[F[F[F[F[FIIF)V", renderBone },
 	{ "arq/Render.bones([F[F[F[F[F)V", renderBones },
+	{ "arq/Render.shade([F[F[F[F[F[F[II[F)V", renderShade },
+	{ "arq/Render.shapes([F[F[F[F[I[III[II[II[II[II[F)I", renderShapes },
 	{ "arq/Render.pick([I[I[FIZ[F[F[I)Z", renderPick },
 	{ "arq/Render.unpack([I[BI)V", renderUnpack },
 	{ "arq/Render.pack([B[II)V", renderPack },

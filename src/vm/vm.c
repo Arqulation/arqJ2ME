@@ -68,8 +68,12 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 	uint32_t heapSize = config->heapSize;
 	bool good = heapSize >= 1 << 16 && !(heapSize & (heapSize - 1)) && loadProgram(vm, config);
 	if (good) {
-		const struct Class* const big = config->bigFor ? findClass(vm, config->bigFor) : NULL;
-		heapSize <<= big && big->linked;
+		bool big = false;
+		for (const char* const* name = config->bigFor; name && *name; name++) {
+			const struct Class* const c = findClass(vm, *name);
+			big |= c && c->linked;
+		}
+		heapSize <<= big;
 		vm->blockSize = lay(vm, NULL, heapSize);
 		vm->s = calloc(1, vm->blockSize);
 		vm->mark = calloc(1, heapSize / 64);

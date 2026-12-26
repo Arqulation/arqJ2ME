@@ -191,8 +191,9 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 		*c = *c == '.' ? '/' : *c;
 	}
 	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, soundNatives, nokiaNatives, renderNatives, NULL };
+	static const char* const big[] = { "javax/microedition/m3g/Graphics3D", "com/mascotcapsule/micro3d/v3/Graphics3D", NULL };
 	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize,
-		.startMs = config->startMs, .main = main, .natives = natives, .bigFor = "javax/microedition/m3g/Graphics3D", .user = phone, .print = config->print, .log = config->log,
+		.startMs = config->startMs, .main = main, .natives = natives, .bigFor = big, .user = phone, .print = config->print, .log = config->log,
 		.printUser = config->user, .deviceSize = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t) };
 	soundTables();
 	phone->package = config->package;
