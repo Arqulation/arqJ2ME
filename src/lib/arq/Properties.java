@@ -11,6 +11,12 @@ public final class Properties {
         "microedition.platform", "arqJ2ME",
         "microedition.locale", "en-US",
         "microedition.encoding", "ISO-8859-1",
+        "microedition.media.version", "1.1",
+        "microedition.m3g.version", "1.1",
+        "supports.mixing", "true",
+        "supports.audio.capture", "false",
+        "supports.video.capture", "false",
+        "supports.recording", "false",
     };
 
     private Properties() {
