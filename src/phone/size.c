@@ -118,10 +118,14 @@ static int placed(const struct Drawn* d, bool fits) {
 	return -1;
 }
 
-// The biggest size there's a picture just as wide as, and at least a third as high
-static int pictured(const struct Package* package) {
+// The biggest size there's a picture just as wide as, and at least a third as high. Of those as wide, the one that's just
+// as high too, or else the nearest; a picture that's much lower doesn't say, so then it's the commonest.
+// solid: it's a game in 3D, where pictures with sides that are powers of two are mostly what its models are painted with
+static int pictured(const struct Package* package, bool solid) {
+	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
 	mz_zip_archive zip = { 0 };
-	int best = -1;
+	int best = -1, highest = 0;
+	bool exact = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return -1;
 	}
@@ -133,16 +137,29 @@ static int pictured(const struct Package* package) {
 		uint8_t* const d = malloc((size_t) about.m_uncomp_size);
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && !memcmp(d, "\x89PNG", 4)) {
 			int const w = d[18] << 8 | d[19], h = d[22] << 8 | d[23];
-			for (int k = 0; k < SIZES; k++) {
-				bool const bigger = best < 0 || sizes[k].width > sizes[best].width || (sizes[k].width == sizes[best].width && abs(sizes[k].height - h) < abs(sizes[best].height - h));
-				if (w == sizes[k].width && h * 3 >= sizes[k].height && h <= sizes[k].height && bigger) {
-					best = k;
+			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
+				if (w != sizes[k].width || h * 3 < sizes[k].height || h > sizes[k].height) {
+					continue;
 				}
+				bool const wider = best < 0 || w > sizes[best].width, same = !wider && w == sizes[best].width, just = h == sizes[k].height;
+				bool const nearer = same && !exact && abs(sizes[k].height - h) < abs(sizes[best].height - h);
+				if (wider || nearer || (same && just && (!exact || h > sizes[best].height))) {
+					best = k;
+					exact = just;
+				}
+				highest = wider || (w == sizes[best].width && h > highest) ? h : highest;
 			}
 		}
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	for (int i = 0; best >= 0 && !exact && highest * 4 < sizes[best].height * 3 && i < 3; i++) {
+		for (int k = 0; k < SIZES && sizes[best].width == often[i].width; k++) {
+			if (sizes[k].width == often[i].width && sizes[k].height == often[i].height) {
+				return k;
+			}
+		}
+	}
 	return best;
 }
 
@@ -253,11 +270,12 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		best = judged(drawn, &lead, &middle);
 		fits = fitsWidth(drawn);
 	}
+	bool const solid = phone && phone->vm->s->heapSize > config->heapSize;   // (they get more memory)
 	phoneClose(phone);
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
-	best = best < 0 && !fits ? pictured(config->package) : best;
+	best = best < 0 && !fits ? pictured(config->package, solid) : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
