@@ -63,5 +63,5 @@ In the order games need them, from what a set of 313 calls:
 - [x] The rest of JSR-184: its scenes, files, animation and picking, and a renderer (src/phone/render.c), on our own test scenes
 - [x] JSR-184 in games: 160 tried, on ARM. They get twice the memory, as phones that drew in 3D had more
 - [ ] Mipmaps, which a game can ask about
-- [ ] Mascot Capsule, when there's a game to check it with
+- [x] Mascot Capsule (micro3d v3), worked out from its public classes and from the files games have: models of versions 3, 4 and 5, movements of versions 4 and 5, and lists of commands
 - [ ] A recompiler, only if the slowest handheld needs one: measured, not guessed

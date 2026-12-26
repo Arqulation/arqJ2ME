@@ -22,7 +22,7 @@ save states. Each ran for three minutes with keys at random without a crash; few
 
 ### Known problems
 
-- Games in 3D with JSR 184 are new here. Most of the 160 tried so far draw as they should, but few have been played far. Games that use Mascot Capsule or a phone maker's own 3D don't run.
+- Games in 3D with JSR 184 are new here. Most of the 160 tried so far draw as they should, but few have been played far. So do most of the 140 tried that use Mascot Capsule, with models of versions 3 to 5. A phone maker's own 3D doesn't run.
 - Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
   them.
 - Games that need a server that's gone can't be played, and nothing is sent: a text message a game sends fails, as without
