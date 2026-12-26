@@ -91,7 +91,8 @@ public class ActionTable {
     }
 
     private static void keys(Bits in, int size) {
-        in.at += in.half() * size;
+        int n = in.half();
+        in.at += n * size;
     }
 
     public final void dispose() {
