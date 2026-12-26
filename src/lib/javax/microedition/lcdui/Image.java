@@ -99,7 +99,7 @@ public class Image {
     }
 
     public static Image createImage(String name) throws IOException {
-        InputStream in = Resource.open(name);
+        InputStream in = Resource.open(name.startsWith("/") ? name.substring(1) : name);
         if (in == null) {
             throw new IOException(name);
         }
