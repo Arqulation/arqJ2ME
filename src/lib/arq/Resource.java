@@ -18,17 +18,17 @@ public final class Resource extends InputStream {
         size = size(file);
     }
 
-    // null when there's no such file
+    // null when there's no such file. A / in front of its name or none (some games write two)
     public static InputStream open(String name) {
+        while (name.startsWith("/")) {
+            name = name.substring(1);
+        }
         int file = find(name);
         return file < 0 ? null : new Resource(file);
     }
 
-    // All of a file; a / in front of its name or none
+    // All of a file
     public static byte[] whole(String name) throws IOException {
-        while (name.startsWith("/")) {
-            name = name.substring(1);
-        }
         InputStream in = open(name);
         if (in == null) {
             throw new IOException(name);
