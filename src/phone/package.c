@@ -42,6 +42,18 @@ static int findExtension(mz_zip_archive* zip, const char* extension) {
 	return -1;
 }
 
+// The first one, as a .jar can have two: some download sites put one of their own after the game's, and left things out
+static int findManifest(mz_zip_archive* zip) {
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(zip); i++) {
+		char name[32];      // (a longer name is cut short, and so isn't it)
+		mz_zip_reader_get_filename(zip, i, name, sizeof(name));
+		if (!strcasecmp(name, "META-INF/MANIFEST.MF")) {
+			return (int) i;
+		}
+	}
+	return -1;
+}
+
 // Text as strings read it: a mark of its encoding taken off the front, and the zeros a file can end with
 static char* text(uint8_t* data, size_t size) {
 	if (data && size >= 3 && !memcmp(data, "\xEF\xBB\xBF", 3)) {
@@ -58,7 +70,7 @@ bool packageOpen(struct Package* package, const uint8_t* data, size_t size, cons
 		return false;
 	}
 	int const inner = findExtension(&zip, ".jar");
-	int const manifest = mz_zip_reader_locate_file(&zip, "META-INF/MANIFEST.MF", NULL, 0);
+	int const manifest = findManifest(&zip);
 	size_t length = 0;
 	if (manifest >= 0 || inner < 0) {
 		// The .jar itself. (Phones took one without a manifest when it came with a .jad.)
@@ -77,7 +89,7 @@ bool packageOpen(struct Package* package, const uint8_t* data, size_t size, cons
 		*error = "its .jar can't be read";
 		mz_zip_archive jar = { 0 };
 		if (package->jar && mz_zip_reader_init_mem(&jar, package->jar, package->jarSize, 0)) {
-			package->manifest = text(unpack(&jar, mz_zip_reader_locate_file(&jar, "META-INF/MANIFEST.MF", NULL, 0), &length), length);
+			package->manifest = text(unpack(&jar, findManifest(&jar), &length), length);
 			mz_zip_reader_end(&jar);
 		}
 	}
