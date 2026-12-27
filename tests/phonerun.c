@@ -145,7 +145,7 @@ static struct PhoneInput inputAt(const char* keys, const char* tilts, int frame)
 }
 
 int main(int argc, char** argv) {
-	struct PhoneConfig config = { .width = 240, .height = 320, .heapSize = 8 << 20, .startMs = 1000000000000, .print = print, .log = logLine };
+	struct PhoneConfig config = { .width = 240, .height = 320, .heapSize = 16 << 20, .startMs = 1000000000000, .print = print, .log = logLine };
 	FILE* sound = NULL;
 	const char* keys = NULL;
 	const char* watched = NULL;

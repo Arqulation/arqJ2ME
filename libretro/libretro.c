@@ -20,7 +20,7 @@ static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
 static retro_log_printf_t logger;
 
-enum { WIDEST = 480, TALLEST = 800, HEAP_SIZE = 8 << 20 };
+enum { WIDEST = 800, TALLEST = 800, HEAP_SIZE = 16 << 20 };
 
 static struct Package package;
 static struct Phone* phone;
@@ -42,7 +42,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_screen", "Screen Size", NULL,
 		"The phone's screen, in dots. Games were made for one size, or came in a version for each. Auto finds a game's by trying it out for a moment. Applies when a game is loaded.",
 		NULL, "system", { { "auto", "Auto" }, SIZE(96, 65), SIZE(101, 80), SIZE(120, 160), SIZE(128, 128), SIZE(128, 160), SIZE(132, 176), SIZE(176, 208),
-			SIZE(176, 220), SIZE(208, 208), SIZE(240, 320), SIZE(320, 240), SIZE(240, 400), SIZE(360, 640), SIZE(480, 800),
+			SIZE(176, 220), SIZE(208, 208), SIZE(240, 320), SIZE(320, 240), SIZE(240, 400), SIZE(360, 640), SIZE(640, 360), SIZE(480, 800),
 			{ NULL, NULL } }, "auto" },
 	{ "arq_j2me_speed", "Phone Speed", NULL,
 		"How much work the phone does in a frame. Games that run as fast as they can want a slower one, and heavy games a faster one.",

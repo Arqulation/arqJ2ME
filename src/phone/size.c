@@ -56,7 +56,7 @@ static int elected(const struct Drawn* d, bool fits, int* lead, bool* middle) {
 		}
 		for (int k = 0; k < SIZES; k++) {
 			int const sw = sizes[k].width, sh = sizes[k].height;
-			int const vote = w == sw && h == sh ? 4 * n : w == sw && h < sh ? (sh - h <= 40 ? 2 * n : n) : w == sw && h - sh <= 3 && !exact ? n : h == sh && w <= sw && x1 - x0 >= sw / 2 ? n : 0;
+			int const vote = w == sw && h == sh ? 4 * n : w == sw && h < sh ? (sh - h <= 40 ? 2 * n : n) : w == sw && h - sh <= 3 && !exact ? n : h == sh && h < HIGH && w <= sw && x1 - x0 >= sw / 2 ? n : 0;   // (as high as the trial's own screen says nothing)
 			votes[k] += vote;
 			centred[k] += w < x1 ? vote : 0;
 		}
@@ -177,7 +177,8 @@ static int pictured(const struct Package* package, bool solid) {
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
 			bool const png = d[0] == 0x89;
 			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
-				if (w != sizes[k].width || h * (png ? 3 : 2) < sizes[k].height || h > sizes[k].height) {
+				// (So few phones were lower than 100 that it has to be just as high)
+				if (w != sizes[k].width || h * (sizes[k].height < 100 ? 1 : png ? 3 : 2) < sizes[k].height || h > sizes[k].height) {
 					continue;
 				}
 				bool const wider = best < 0 || w > sizes[best].width, same = !wider && w == sizes[best].width, just = h == sizes[k].height;
@@ -290,6 +291,26 @@ static bool startsWith(const char* text, const char* start) {
 	return true;
 }
 
+static bool sized(const struct Package* package, const char* wide, const char* high, int* width, int* height) {
+	char value[2][64];
+	if (!packageAttribute(package, wide, value[0], sizeof(value[0])) || !packageAttribute(package, high, value[1], sizeof(value[1]))) {
+		return false;
+	}
+	int const w = atoi(value[0]), h = atoi(value[1]);
+	if (w < 96 || w > 800 || h < 64 || h > 800) {
+		return false;
+	}
+	*width = w;
+	*height = h;
+	return true;
+}
+
+// The screen of the phone it was sold for, by what LG had added. The same game's sold for others, so what it draws goes first
+static bool soldFor(const struct Package* package, int* width, int* height) {
+	return sized(package, "LGE-MIDlet-TargetLCD-Width", "LGE-MIDlet-TargetLCD-Height", width, height) ||
+		sized(package, "LGE-TargetLCD-Width", "LGE-TargetLCD-Height", width, height) || sized(package, "LGE-MIDlet-Width", "LGE-MIDlet-Height", width, height);
+}
+
 // What the game's own attributes say: true for its size, or else whether it's for a phone that's turned
 static bool stated(const struct Package* package, int* width, int* height, bool* turned) {
 	static const char* const measures[] = { "Nokia-MIDlet-Original-Display-Size", "SEMC-Screen-Size" };
@@ -302,6 +323,9 @@ static bool stated(const struct Package* package, int* width, int* height, bool*
 			*height = h;
 			return true;
 		}
+	}
+	if (sized(package, "Glu-Screen_Width_Fixed", "Glu-Screen_Height_Fixed", width, height)) {
+		return true;
 	}
 	*turned = false;
 	for (int i = 0; i < 2 && !*turned; i++) {
@@ -330,16 +354,22 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	}
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	int best = -1, lead = 0;
-	bool fits = false, middle = false;
-	if (phone && drawn) {
+	bool fits = false, middle = false, moved = false;
+	uint32_t* const first = malloc(WIDE * HIGH * sizeof(*first));
+	if (phone && drawn && first) {
 		phone->drawn = drawn;
 		for (int frame = 0; frame < (best < 0 && !fits ? MORE_FRAMES : FRAMES) && !phone->vm->s->exited; frame++) {
 			struct PhoneInput const in = { .keys = trialKeys(frame) };
 			phoneFrame(phone, &in, BUDGET);
+			if (frame == LEAST_FRAMES) {
+				memcpy(first, phone->state->screen, WIDE * HIGH * sizeof(*first));
+			}
 			if (frame >= LEAST_FRAMES && frame % 30 == 0) {
+				moved |= memcmp(first, phone->state->screen, WIDE * HIGH * sizeof(*first)) != 0;
 				best = judged(drawn, &lead, &middle);
 				fits = fitsWidth(drawn);
 				if (best >= 0 && lead > 400 && !middle) {
+					moved = true;   // (not known, but it draws for one size)
 					break;
 				}
 			}
@@ -347,11 +377,15 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		best = judged(drawn, &lead, &middle);
 		fits = fitsWidth(drawn);
 	}
-	bool const solid = phone && phone->vm->s->heapSize > config->heapSize;   // (they get more memory)
+	bool const solid = phone && phone->vm->asked;
 	phoneClose(phone);
+	free(first);
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
+	if (best < 0 && soldFor(config->package, width, height)) {
+		return true;
+	}
 	best = best < 0 && !fits ? pictured(config->package, solid) : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
@@ -373,6 +407,15 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		int const w = *width;
 		*width = *height;
 		*height = w;
+	}
+	// One that did nothing at all may be waiting for that too, without saying so
+	if (!moved && !turned) {
+		int const w = best >= 0 ? *width : 240, h = best >= 0 ? *height : 320;
+		if (still(config, w, h) && !still(config, h, w)) {
+			*width = best >= 0 ? h : 640;
+			*height = best >= 0 ? w : 360;
+			return true;
+		}
 	}
 	return best >= 0 || turned;
 }

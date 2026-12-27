@@ -36,6 +36,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Commands, forms, lists, text boxes, alerts and tickers
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
+- [ ] Sound: MP3, which 6 of 600 games have
 - [x] Sound as from a phone's own small speaker, as an option
 - [x] Sound: Yamaha's MMF, two of its three kinds of tune with the FM voices they bring along, and its 4-bit recordings
 - [x] GameCanvas, sprites, tiled layers
@@ -44,6 +45,7 @@ In the order games need them, from what a set of 313 calls:
       states, and run the same on x86 and ARM
 - [x] Typing text from a keyboard
 - [x] Every game played for three minutes with keys at random, without a crash
+- [x] 600 more games, one of each title, tried for half a minute with keys
 - [x] The same results from 32- and 64-bit ARM, built for Linux and for Android, as from x86
 - [x] The standalone app: games from .jar and .zip, menus, states and typing, tried on x86
 - [ ] Games played through by hand
@@ -58,13 +60,14 @@ In the order games need them, from what a set of 313 calls:
 - [ ] Sony Ericsson, when there's a game to check it with
 - [x] The XML reader of JSR 172 and 280 (SAX), checked against a desktop's
 - [x] A sensor for how the phone is tilted (JSR 256), by the right stick or the device's own
+- [x] The web services of JSR 172, whose calls fail as they do out of reach
 - [x] A place for files (JSR 75), 2 MB of it, for the games that use one
 
 ## 4. 3D, and speed
 
 - [x] What the games here use of JSR-184 (M3G): five fetch its renderer once and never draw with it
 - [x] The rest of JSR-184: its scenes, files, animation and picking, and a renderer (src/phone/render.c), on our own test scenes
-- [x] JSR-184 in games: 160 tried, on ARM. They get twice the memory, as phones that drew in 3D had more
+- [x] JSR-184 in games: 160 tried, on ARM. Every game gets 16 MB, and 32 MB with a big screen
 - [ ] Mipmaps, which a game can ask about
 - [x] Mascot Capsule (micro3d v3), worked out from its public classes and from the files games have: models of versions 3, 4 and 5, movements of versions 4 and 5, and lists of commands
 - [ ] A recompiler, only if the slowest handheld needs one: measured, not guessed

@@ -29,6 +29,7 @@ public abstract class Canvas extends Displayable {
     public static final int KEY_POUND = 35;
 
     private boolean full;
+    private boolean barred;    // the game asked for less than the full screen, and there are some that wait to see the difference
     private boolean told;      // showNotify was called, and hideNotify not since
 
     protected Canvas() {
@@ -38,9 +39,14 @@ public abstract class Canvas extends Displayable {
         return full;
     }
 
+    boolean softEmpty() {
+        return !barred && super.softEmpty();
+    }
+
     public void setFullScreenMode(boolean mode) {
-        if (full != mode) {
+        if (full != mode || barred == mode) {
             full = mode;
+            barred = !mode;
             changed();
         }
     }

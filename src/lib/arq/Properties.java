@@ -8,7 +8,7 @@ public final class Properties {
     private static final String[] VALUES = {
         "microedition.configuration", "CLDC-1.1",
         "microedition.profiles", "MIDP-2.0",
-        "microedition.platform", "arqJ2ME",
+        "microedition.platform", "arqJ2ME/1.0 (Java phone)",   // (as long as phones' own, as games cut parts out of it)
         "microedition.locale", "en-US",
         "microedition.encoding", "ISO-8859-1",
         "microedition.media.version", "1.1",

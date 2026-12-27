@@ -36,6 +36,8 @@ public class Display {
     private int right;
     private int bottom;
     private final Vector serial = new Vector();
+    private int ready;               // how many of those may run: each waits for what was to be painted when it came, and
+                                     // for nothing after that, as a game can ask for the next in the middle of every one
     private long held;               // until when a new screen waits for the game's startApp, 0 when it doesn't
 
     private int pressed;             // keys pressed since GameCanvas last asked
@@ -125,6 +127,9 @@ public class Display {
             throw new NullPointerException();
         }
         synchronized (this) {
+            if (!dirty && ready == serial.size()) {
+                ready++;
+            }
             serial.addElement(r);
         }
         Phone.unpark();
@@ -206,6 +211,7 @@ public class Display {
                     return;
                 }
                 dirty = false;
+                ready = serial.size();
                 d = shown;
                 x = left;
                 y = top;
@@ -318,9 +324,10 @@ public class Display {
     private boolean runNext() {
         Runnable r;
         synchronized (this) {
-            if (serial.isEmpty() || dirty) {
+            if (ready == 0) {
                 return false;
             }
+            ready--;
             r = (Runnable) serial.elementAt(0);
             serial.removeElementAt(0);
         }
