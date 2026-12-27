@@ -25,6 +25,9 @@ public final class Properties {
     }
 
     public static String get(String key) {
+        if (key.equals("microedition.sensor.version")) {
+            return Phone.tilt(null) ? "1.2" : null;
+        }
         for (int i = 0; i < VALUES.length; i += 2) {
             if (VALUES[i].equals(key)) {
                 return VALUES[i + 1];

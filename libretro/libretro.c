@@ -7,6 +7,7 @@
 #include "stickdpad.h"
 #include "phone/phone.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,10 @@ static struct Package package;
 static struct Phone* phone;
 static retro_set_rumble_state_t rumbler;
 static bool rumbles, rumbling;
+enum { TILT_NONE, TILT_STICK, TILT_SENSOR, TILT_BOTH };
+static int tiltWith;
+static struct retro_sensor_interface sensors;
+static bool sensorOn, sensing;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
 static bool arrowsAreNumbers, leftStick, speaker;
@@ -57,6 +62,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_left_stick_dpad", "Left Stick as D-Pad", NULL,
 		"The left stick presses the D-pad too. Off: the game ignores the left stick.",
 		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_j2me_tilt", "Tilt the Phone With", NULL,
+		"For games that are played by tilting the phone. The right stick then tilts it, or the device's own motion sensor when it has one and the stick is let go. "
+		"With Nothing, the phone has no sensor, and such games go by their keys if they can. That applies when a game is loaded.",
+		NULL, "input", { { "both", "Right Stick or Motion Sensor" }, { "stick", "Right Stick" }, { "sensor", "Motion Sensor" }, { "nothing", "Nothing" }, { NULL, NULL } }, "both" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 
@@ -78,6 +87,8 @@ static void readOptions(void) {
 	static const struct OptionChoice whether[] = { { "enabled", 1 }, { "disabled", 0 } };
 	rumbles = optionChoice(environ_cb, "arq_j2me_rumble", whether, sizeof(whether) / sizeof(*whether), 1);
 	leftStick = optionChoice(environ_cb, "arq_j2me_left_stick_dpad", whether, sizeof(whether) / sizeof(*whether), 1);
+	static const struct OptionChoice tilts[] = { { "both", TILT_BOTH }, { "stick", TILT_STICK }, { "sensor", TILT_SENSOR }, { "nothing", TILT_NONE } };
+	tiltWith = optionChoice(environ_cb, "arq_j2me_tilt", tilts, sizeof(tilts) / sizeof(*tilts), TILT_BOTH);
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
@@ -95,6 +106,9 @@ static const struct { unsigned button; enum PhoneKey key; const char* name; } bu
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
 
+// Whether the right stick tilts the phone now, rather than press its keys
+static bool stickTilts(void) { return sensing && tiltWith & TILT_STICK; }
+
 static void describeInput(void) {
 	static struct retro_input_descriptor names[BUTTONS + 5];
 	size_t n = 0;
@@ -105,8 +119,8 @@ static void describeInput(void) {
 		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
 		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
 	}
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "4 / 6" };
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "2 / 8" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, stickTilts() ? "Tilt Left / Right" : "4 / 6" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, stickTilts() ? "Tilt Up / Down" : "2 / 8" };
 	names[n] = (struct retro_input_descriptor) { 0 };
 	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, names);
 }
@@ -157,6 +171,44 @@ static void askForKeyboard(bool now) {
 	}
 }
 
+// The device's own sensor is only on while a game wants it
+static void useSensor(bool on) {
+	if (on && !sensors.set_sensor_state && !environ_cb(RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE, &sensors)) {
+		memset(&sensors, 0, sizeof(sensors));
+	}
+	if (on != sensorOn && sensors.set_sensor_state) {
+		bool const done = sensors.set_sensor_state(0, on ? RETRO_SENSOR_ACCELEROMETER_ENABLE : RETRO_SENSOR_ACCELEROMETER_DISABLE, 60);
+		sensorOn = on && done;
+	}
+}
+
+// How the phone is tilted. A sensor feels the push that holds it up, so it's away from the side that's down. The stick
+// tips the phone from lying flat, half of a right angle at most
+static void readTilt(struct PhoneInput* in) {
+	int const stickX = stickTilts() ? input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) : 0;
+	int const stickY = stickTilts() ? input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) : 0;
+	enum { DEAD = 0x7FFF / 8 };
+	float x = 0, y = 0, z = 0;
+	if (stickX * stickX + stickY * stickY > DEAD * DEAD) {
+		float const most = 0.70710678f * GRAVITY / 0x7FFF;
+		x = (float) -stickX * most;
+		y = (float) stickY * most;
+		float const left = (float) GRAVITY * GRAVITY - x * x - y * y;
+		z = left > 0 ? sqrtf(left) : 0;
+	} else if (sensorOn && sensors.get_sensor_input) {
+		x = sensors.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_X) * 100;
+		y = sensors.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_Y) * 100;
+		z = sensors.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_Z) * 100;
+	}
+	float const all[3] = { x, y, z };
+	if (x != 0 || y != 0 || z != 0) {
+		for (int i = 0; i < 3; i++) {
+			float const most = 2 * GRAVITY;
+			in->tilt[i] = (int) (all[i] > most ? most : all[i] > -most ? all[i] : -most) - (i == 2 ? GRAVITY : 0);
+		}
+	}
+}
+
 static struct PhoneInput readInput(void) {
 	struct PhoneInput in = { 0 };
 	for (int i = 0; i < typedCount; i++) {
@@ -171,7 +223,7 @@ static struct PhoneInput readInput(void) {
 		}
 	}
 	in.keys |= leftStick ? stick(stickDpadHeld(input_state_cb, 0), arrowsAreNumbers) : 0;
-	in.keys |= stick(stickToDpad(input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
+	in.keys |= stickTilts() ? 0 : stick(stickToDpad(input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
 		input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y)), !arrowsAreNumbers);
 	if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
 		int const x = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7FFF;
@@ -180,6 +232,7 @@ static struct PhoneInput readInput(void) {
 		in.touchX = x < 0 ? 0 : x * width / 0xFFFF < width ? x * width / 0xFFFF : width - 1;
 		in.touchY = y < 0 ? 0 : y * height / 0xFFFF < height ? y * height / 0xFFFF : height - 1;
 	}
+	readTilt(&in);
 	return in;
 }
 
@@ -307,6 +360,11 @@ void retro_run(void) {
 		readOptions();
 		describeInput();
 	}
+	if (sensing != (phone->state->sensing != 0)) {
+		sensing = !sensing;
+		describeInput();
+	}
+	useSensor(sensing && tiltWith & TILT_SENSOR);
 	struct PhoneInput const in = readInput();
 	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
@@ -418,7 +476,7 @@ static bool openPackage(const struct retro_game_info* game) {
 }
 
 static struct PhoneConfig phoneConfig(void) {
-	return (struct PhoneConfig) { .package = &package, .width = width, .height = height, .layout = layout, .heapSize = HEAP_SIZE,
+	return (struct PhoneConfig) { .package = &package, .width = width, .height = height, .layout = layout, .noSensor = tiltWith == TILT_NONE, .heapSize = HEAP_SIZE,
 		.startMs = playersTime(), .print = print, .log = logLine };
 }
 
@@ -434,6 +492,8 @@ static bool start(void) {
 
 void retro_unload_game(void) {
 	rumble(false);
+	useSensor(false);
+	sensing = false;
 	askForKeyboard(false);
 	if (phone && filesPath[0] && filesChanges(phone->files) != filesKept) {
 		keepFiles();

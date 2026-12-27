@@ -57,6 +57,7 @@ In the order games need them, from what a set of 313 calls:
 - [ ] Motorola's game classes, worked out from games that use them, when there are some
 - [ ] Sony Ericsson, when there's a game to check it with
 - [x] The XML reader of JSR 172 and 280 (SAX), checked against a desktop's
+- [x] A sensor for how the phone is tilted (JSR 256), by the right stick or the device's own
 - [x] A place for files (JSR 75), 2 MB of it, for the games that use one
 
 ## 4. 3D, and speed

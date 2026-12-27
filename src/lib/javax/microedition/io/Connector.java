@@ -36,6 +36,9 @@ public class Connector {
         if (name.startsWith("file:")) {
             return new arq.Storage(name, mode);
         }
+        if (name.startsWith("sensor:")) {
+            return new arq.TiltConnection(name);
+        }
         if (name.startsWith("sms://") || name.startsWith("cbs://")) {
             return new arq.Messages(name);
         }

@@ -4,6 +4,7 @@
 #include "phone/phone.h"
 #include "vm/internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -15,6 +16,7 @@
 //   -b BUDGET       a frame's work (400000)
 //   -k FRAME:KEY,.. keys pressed for six frames each: 0-9 * # u d l r f(ire) a (left soft) b (right soft) c(lear), or
 //                   @X:Y for a touch
+//   -g FRAME:X:Y,.. the phone tilted from this frame on: what its sensor feels along x and y, in cm/s^2
 //   -d FRAME,..     pictures of these frames, to PREFIX-FRAME.ppm
 //   -o PREFIX
 //   -s FILE         the sound, as 16-bit samples, two sides, 44100 a second
@@ -115,7 +117,7 @@ static void showStatics(const struct Vm* vm, const char* list, int frame) {
 	}
 }
 
-static struct PhoneInput inputAt(const char* keys, int frame) {
+static struct PhoneInput inputAt(const char* keys, const char* tilts, int frame) {
 	static const char names[] = "0123456789*#udlrfabc";
 	struct PhoneInput in = { 0 };
 	for (const char* p = keys; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL) {
@@ -131,6 +133,14 @@ static struct PhoneInput inputAt(const char* keys, int frame) {
 			in.keys |= 1u << (name - names);
 		}
 	}
+	for (const char* p = tilts; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL) {
+		int from = 0, x = 0, y = 0;
+		if (sscanf(p, "%d:%d:%d", &from, &x, &y) == 3 && frame >= from) {
+			in.tilt[0] = x;
+			in.tilt[1] = y;
+			in.tilt[2] = (int) sqrt(fmax(0, GRAVITY * GRAVITY - x * x - y * y)) - GRAVITY;
+		}
+	}
 	return in;
 }
 
@@ -139,6 +149,7 @@ int main(int argc, char** argv) {
 	FILE* sound = NULL;
 	const char* keys = NULL;
 	const char* watched = NULL;
+	const char* tilts = NULL;
 	const char* dumps = NULL;
 	const char* prefix = "frame";
 	const char* stores = NULL;
@@ -154,6 +165,7 @@ int main(int argc, char** argv) {
 		case 'f': frames = atoi(value); i++; break;
 		case 'b': budget = atoi(value); i++; break;
 		case 'k': keys = value; i++; break;
+		case 'g': tilts = value; i++; break;
 		case 'v': watched = value; i++; break;
 		case 'd': dumps = value; i++; break;
 		case 'o': prefix = value; i++; break;
@@ -221,7 +233,7 @@ int main(int argc, char** argv) {
 	int frame = 0;
 	uint64_t heard = 0;
 	for (; frame < frames && !phone->vm->s->exited; frame++) {
-		struct PhoneInput const in = inputAt(keys, frame);
+		struct PhoneInput const in = inputAt(keys, tilts, frame);
 		if (states && frame % 16 == 15) {
 			vmSave(phone->vm, before);
 			phoneFrame(phone, &in, budget);

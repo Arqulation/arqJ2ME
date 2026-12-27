@@ -22,6 +22,8 @@ save states. Each ran for three minutes with keys at random without a crash; few
 - **Keys in the app:** arrows and Return, F1 and F4 for the soft keys, Escape for the menu.
 - **Sticks:** the left one presses the directions, unless **Left Stick as D-Pad**, under Input, is off. The right one presses
   2, 4, 6 and 8.
+- **Tilting:** in a game played by tilting the phone, the right stick tilts it, or the device's own motion sensor while the stick is
+  let go. **Tilt the Phone With**, under Input, picks one of them, or neither.
 - **Sound From**, under Audio, makes it sound as from the small speaker of a phone.
 
 ### Known problems

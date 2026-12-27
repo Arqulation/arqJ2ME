@@ -3,7 +3,7 @@
 
 package javax.microedition.sensor;
 
-// The phone has no sensors
+// The phone has one sensor (arq/Tilt), always there or never, so nobody has to be told that it comes or goes
 public final class SensorManager {
     private SensorManager() {
     }
@@ -15,11 +15,11 @@ public final class SensorManager {
     }
 
     public static SensorInfo[] findSensors(String url) {
-        return new SensorInfo[0];
+        return arq.Tilt.find(url);
     }
 
     public static SensorInfo[] findSensors(String quantity, String contextType) {
-        return new SensorInfo[0];
+        return arq.Tilt.find(quantity, contextType);
     }
 
     public static void removeSensorListener(SensorListener listener) {

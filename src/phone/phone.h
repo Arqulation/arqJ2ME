@@ -19,6 +19,7 @@ enum PhoneKey {
 // Whose phones' key codes: arq/Phone's CODES
 enum KeyLayout { LAYOUT_COMMON, LAYOUT_SIEMENS, LAYOUT_MOTOROLA, LAYOUT_LG, KEY_LAYOUTS };
 
+enum { GRAVITY = 981 };   // cm/s^2
 enum { STORE_SIZE = 256 << 10, FILES_SIZE = 2 << 20, EVENTS = 64, TYPED = 8, SOUNDS = 16, VOICES = 32 };
 // (Sound's time goes in blocks of 49 samples, 900 a second)
 enum { SOUND_HZ = 44100, SOUND_CLOCK = 900, FRAME_SAMPLES = SOUND_HZ / 60 };
@@ -31,6 +32,7 @@ struct PhoneInput {
 	bool touching;
 	int touchX, touchY;         // on the screen, in its dots
 	uint16_t typed[TYPED];      // characters from a keyboard, 0 after the last
+	int tilt[3];                // from lying flat on its back: more push along x, y and z, in cm/s^2
 };
 
 struct PhoneEvent { int32_t type, a, b; };
@@ -64,6 +66,8 @@ struct PhoneState {
 	int32_t vibrate;            // frames left
 	int32_t light;
 	int32_t typing;             // there's something to type into on the screen
+	int32_t sensor, sensing;    // it has one for how it's tilted; the game uses it
+	int32_t tilt[3];
 	uint32_t soundCount;
 	int32_t voiceAge;
 	struct Playing sounds[SOUNDS];
@@ -79,6 +83,7 @@ struct PhoneConfig {
 	const struct Package* package;
 	int width, height;
 	enum KeyLayout layout;
+	bool noSensor;              // for how it's tilted
 	uint32_t heapSize;
 	int64_t startMs;
 	void* user;

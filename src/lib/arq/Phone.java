@@ -62,6 +62,13 @@ public final class Phone {
     // Whether there's something to type into on the screen
     public static native void typing(boolean on);
 
+    // How it's tilted: what its sensor feels along x, y and z, in cm/s^2, into v when that isn't null. False when it has
+    // no sensor.
+    public static native boolean tilt(int[] v);
+
+    // Whether the game wants to know
+    public static native void sensing(boolean on);
+
     // Of the game's .jad or manifest, null when neither has it
     public static native String attribute(String name);
 

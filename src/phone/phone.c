@@ -73,6 +73,9 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 	for (int i = 0; i < TYPED && input->typed[i]; i++) {
 		phonePost(vm, EVENT_TYPED, input->typed[i], 0);
 	}
+	for (int i = 0; i < 3; i++) {
+		s->tilt[i] = input->tilt[i] + (i == 2 ? GRAVITY : 0);
+	}
 	s->vibrate -= s->vibrate > 0;
 	vmFrame(vm, budget);
 	soundFrame(phone);
@@ -126,6 +129,18 @@ NATIVE(phoneVibrate) {
 NATIVE(phoneTyping) { phoneOf(vm)->state->typing = args[0]; return NATIVE_OK; }
 NATIVE(phoneLight) { phoneOf(vm)->state->light = args[0]; return NATIVE_OK; }
 
+NATIVE(phoneTilt) {
+	const struct PhoneState* const s = phoneOf(vm)->state;
+	uint32_t length = 0;
+	uint8_t* const into = args[0] ? arrayData(vm, REF(0), &length) : NULL;
+	if (into && length >= 3) {
+		memcpy(into, s->tilt, sizeof(s->tilt));
+	}
+	args[0] = s->sensor != 0;
+	return NATIVE_OK;
+}
+NATIVE(phoneSensing) { phoneOf(vm)->state->sensing = args[0]; return NATIVE_OK; }
+
 NATIVE(phoneAttribute) {
 	NOT_NULL(args[0]);
 	char name[256], value[4096];
@@ -154,6 +169,8 @@ const struct NativeName phoneNatives[] = {
 	{ "arq/Phone.vibrate(I)V", phoneVibrate },
 	{ "arq/Phone.light(I)V", phoneLight },
 	{ "arq/Phone.typing(Z)V", phoneTyping },
+	{ "arq/Phone.tilt([I)Z", phoneTilt },
+	{ "arq/Phone.sensing(Z)V", phoneSensing },
 	{ "arq/Phone.attribute(Ljava/lang/String;)Ljava/lang/String;", phoneAttribute },
 	{ NULL, NULL },
 };
@@ -214,6 +231,8 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	phone->state->width = phone->width = config->width;
 	phone->state->height = phone->height = config->height;
 	phone->state->layout = phone->layout = (int) config->layout;
+	phone->state->sensor = !config->noSensor;
+	phone->state->tilt[2] = GRAVITY;
 	return phone;
 }
 
