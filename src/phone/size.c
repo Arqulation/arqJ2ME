@@ -119,15 +119,51 @@ static int placed(const struct Drawn* d, bool fits) {
 	return -1;
 }
 
+// How big the picture in a file is, whatever the file's called: false when it isn't one
+static bool measure(const uint8_t* d, size_t size, int* width, int* height) {
+	if (size < 33) {
+		return false;
+	}
+	if (!memcmp(d, "\x89PNG", 4)) {
+		*width = d[18] << 8 | d[19];
+		*height = d[22] << 8 | d[23];
+		return true;
+	}
+	if (!memcmp(d, "GIF8", 4)) {
+		*width = d[6] | d[7] << 8;
+		*height = d[8] | d[9] << 8;
+		return true;
+	}
+	if (!memcmp(d, "BM", 2) && !d[15] && !d[16] && !d[17]) {
+		bool const old = d[14] == 12;   // (the first kind has them in two bytes each; one from the top down has its height below 0)
+		*width = d[18] | d[19] << 8;
+		*height = old ? d[20] | d[21] << 8 : abs((int16_t) (d[22] | d[23] << 8));
+		return true;
+	}
+	if (d[0] != 0xFF || d[1] != 0xD8) {
+		return false;
+	}
+	for (size_t at = 2; at + 9 <= size && d[at] == 0xFF; at += 2 + (size_t) (d[at + 2] << 8 | d[at + 3])) {
+		int const mark = d[at + 1];
+		if (mark >= 0xC0 && mark <= 0xCF && mark != 0xC4 && mark != 0xC8 && mark != 0xCC) {
+			*height = d[at + 5] << 8 | d[at + 6];
+			*width = d[at + 7] << 8 | d[at + 8];
+			return true;
+		}
+	}
+	return false;
+}
+
 // The biggest size there's a picture just as wide as, and at least a third as high. Of those as wide, the one that's just
 // as high too, or else the nearest; a picture that's much lower doesn't say, so then it's the commonest it
-// fits in, as it is for any in a game in 3D that isn't just about as high.
+// fits in, as it is for any that isn't just about as high in a game in 3D, or that isn't a PNG: those are banners and
+// backgrounds more often, so they have to be half as high as well.
 // solid: it's a game in 3D, where pictures with sides that are powers of two are mostly what its models are painted with
 static int pictured(const struct Package* package, bool solid) {
 	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
 	mz_zip_archive zip = { 0 };
 	int best = -1, highest = 0;
-	bool exact = false;
+	bool exact = false, loose = solid;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return -1;
 	}
@@ -137,10 +173,11 @@ static int pictured(const struct Package* package, bool solid) {
 			continue;
 		}
 		uint8_t* const d = malloc((size_t) about.m_uncomp_size);
-		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && !memcmp(d, "\x89PNG", 4)) {
-			int const w = d[18] << 8 | d[19], h = d[22] << 8 | d[23];
+		int w, h;
+		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
+			bool const png = d[0] == 0x89;
 			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
-				if (w != sizes[k].width || h * 3 < sizes[k].height || h > sizes[k].height) {
+				if (w != sizes[k].width || h * (png ? 3 : 2) < sizes[k].height || h > sizes[k].height) {
 					continue;
 				}
 				bool const wider = best < 0 || w > sizes[best].width, same = !wider && w == sizes[best].width, just = h == sizes[k].height;
@@ -149,13 +186,16 @@ static int pictured(const struct Package* package, bool solid) {
 					best = k;
 					exact = just;
 				}
+				if (w == sizes[best].width) {
+					loose = solid || !png || (loose && !wider);
+				}
 				highest = wider || (w == sizes[best].width && h > highest) ? h : highest;
 			}
 		}
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
-	for (int i = 0; best >= 0 && !exact && (highest * 4 < sizes[best].height * 3 || (solid && highest + 4 < sizes[best].height)) && i < 3; i++) {
+	for (int i = 0; best >= 0 && !exact && (highest * 4 < sizes[best].height * 3 || (loose && highest + 4 < sizes[best].height)) && i < 3; i++) {
 		for (int k = 0; k < SIZES && sizes[best].width == often[i].width; k++) {
 			if (sizes[k].width == often[i].width && sizes[k].height == often[i].height && highest <= often[i].height) {
 				return k;
