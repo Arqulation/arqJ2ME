@@ -96,6 +96,7 @@ struct Fonts;
 // Where a game draws: for finding out the size of the screen it was made for
 enum { DRAWN_BOXES = 64, DRAWN_PICTURES = 32 };
 struct Drawn {
+	bool watched;                       // the picture is wanted as well
 	int x0, y0, x1, y1;                 // since the last time it was shown
 	struct { int x0, y0, x1, y1, count; } boxes[DRAWN_BOXES];
 	struct Placed { int x, y, width, height, count; } pictures[DRAWN_PICTURES], fills[DRAWN_PICTURES];   // the big ones, whole, even where they're cut off
@@ -123,7 +124,7 @@ void phoneClose(struct Phone* phone);
 // The screen the game was made for (size.c), by trying it for some seconds of its time; false when it doesn't show
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
 // Whose phones it was made for. FOUND_BY goes up when either would find something else for some game.
-enum { FOUND_BY = 5 };
+enum { FOUND_BY = 6 };
 enum KeyLayout phoneMaker(const struct PhoneConfig* config);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone

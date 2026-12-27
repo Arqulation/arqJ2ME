@@ -211,8 +211,9 @@ static uint32_t trialKeys(int frame) {
 	return frame >= 200 && frame < 206 ? 1u << KEY_SOFT_LEFT : frame >= 300 && frame % 50 < 6 ? 1u << KEY_FIRE : 0;
 }
 
-// Whether the game does nothing but show one picture on this screen, whatever's pressed: "turn your phone", say
-static bool still(const struct PhoneConfig* config, int width, int height) {
+// Whether the game does nothing but show one thing on this screen, whatever's pressed: "turn your phone", say.
+// words: whether that's no more than words, with no picture a quarter as high as the screen
+static bool stands(const struct PhoneConfig* config, int width, int height, bool* words) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -226,19 +227,36 @@ static bool still(const struct PhoneConfig* config, int width, int height) {
 	}
 	size_t const pixels = (size_t) (trial.width * trial.height);
 	uint32_t* const first = malloc(pixels * sizeof(*first));
-	bool same = phone && first;
+	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
+	bool same = phone && first && drawn;
+	*words = same;
 	for (int frame = 0; frame < FRAMES && same && !phone->vm->s->exited; frame++) {
 		// (The left soft key more than once, too: a question can come late)
 		uint32_t const keys = trialKeys(frame) | (frame >= 300 && (frame + 25) % 50 < 6 ? 1u << KEY_SOFT_LEFT : 0);
 		phoneFrame(phone, &(struct PhoneInput) { .keys = keys }, BUDGET);
 		if (frame == STILL_FRAMES) {
 			memcpy(first, phone->state->screen, pixels * sizeof(*first));
+			drawn->watched = true;
+			phone->drawn = drawn;
 		}
 		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
 	}
+	for (int i = 0; same && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
+		*words &= drawn->pictures[i].height * 4 < height;
+	}
+	*words &= same;
+	if (phone) {
+		phone->drawn = NULL;
+	}
 	phoneClose(phone);
 	free(first);
+	free(drawn);
 	return same;
+}
+
+static bool still(const struct PhoneConfig* config, int width, int height) {
+	bool words;
+	return stands(config, width, height, &words);
 }
 
 // A game with a small board in the middle can have a picture to go around it, for the one screen it's as big as. A
@@ -378,6 +396,10 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		fits = fitsWidth(drawn);
 	}
 	bool const solid = phone && phone->vm->asked;
+	int highest = 0;   // of the pictures it showed for more than a moment
+	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
+		highest = drawn->pictures[i].count > 5 && drawn->pictures[i].height > highest ? drawn->pictures[i].height : highest;
+	}
 	phoneClose(phone);
 	free(first);
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
@@ -409,12 +431,24 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		*height = w;
 	}
 	// One that did nothing at all may be waiting for that too, without saying so
-	if (!moved && !turned) {
-		int const w = best >= 0 ? *width : 240, h = best >= 0 ? *height : 320;
-		if (still(config, w, h) && !still(config, h, w)) {
-			*width = best >= 0 ? h : 640;
-			*height = best >= 0 ? w : 360;
-			return true;
+	int const w = best >= 0 || turned ? *width : 240, h = best >= 0 || turned ? *height : 320;
+	bool const idle = !moved && !turned, few = highest * 4 < h;
+	bool words = false, others;
+	bool const stood = (idle || few) && stands(config, w, h, &words);
+	if (idle && stood && !still(config, h, w)) {
+		*width = best >= 0 ? h : 640;
+		*height = best >= 0 ? w : 360;
+		return true;
+	}
+	// Or it asks, in words, for a screen where it'd have a picture to show
+	if (stood && few && words) {
+		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { h, w } };
+		for (size_t i = best < 0; i < sizeof(tries) / sizeof(*tries); i++) {   // (the one turned comes last when it was a guess)
+			if ((tries[i][0] != w || tries[i][1] != h) && (!stands(config, tries[i][0], tries[i][1], &others) || !others)) {
+				*width = tries[i][0];
+				*height = tries[i][1];
+				return true;
+			}
 		}
 	}
 	return best >= 0 || turned;

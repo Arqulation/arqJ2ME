@@ -640,7 +640,7 @@ NATIVE(flush) {
 	h = least(least(h, height - sy), p->height - y) - top;
 	sx += left, x += left, sy += top, y += top;
 	// (A game that's only tried out for what it draws has nobody looking at its screen)
-	bool const unseen = phoneOf(vm)->drawn && phoneOf(vm)->mute;
+	bool const unseen = phoneOf(vm)->drawn && phoneOf(vm)->mute && !phoneOf(vm)->drawn->watched;
 	for (int64_t j = 0; j < h && w > 0 && !unseen; j++) {
 		memcpy(p->screen + (y + j) * p->width + x, from + (sy + j) * width + sx, (size_t) w * sizeof(*from));
 	}
