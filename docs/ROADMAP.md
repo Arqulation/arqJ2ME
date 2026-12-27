@@ -30,7 +30,7 @@ What each milestone keeps to:
 In the order games need them, from what a set of 313 calls:
 
 - [x] A MIDlet's life: start, exit, its attributes, and a list when a `.jar` holds several games
-- [x] Canvas, Graphics, images (PNG and baseline JPEG) and fonts, the keypad on a controller, a pointer for touch phones
+- [x] Canvas, Graphics, images (PNG and baseline JPEG, and BMP and GIF, as phones read) and fonts, the keypad on a controller, a pointer for touch phones
 - [x] The screen's size, by trying the game out (no file says it), and the keys' codes, with settings over them
 - [x] Record stores, kept as the game's save
 - [x] Commands, forms, lists, text boxes, alerts and tickers

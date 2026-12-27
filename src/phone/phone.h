@@ -185,8 +185,10 @@ const struct Glyph* fontGlyph(struct Fonts* fonts, int font, unsigned code);
 int fontHeight(struct Fonts* fonts, int font);
 int fontBaseline(struct Fonts* fonts, int font);
 
-// Pictures (png.c, jpeg.c): malloc'ed pixels as 0xAARRGGBB, NULL when it can't be read
+// Pictures (png.c, jpeg.c, bitmaps.c): malloc'ed pixels as 0xAARRGGBB, NULL when it can't be read
 uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height);
+uint32_t* phoneBmp(const uint8_t* data, size_t size, int* width, int* height);
+uint32_t* phoneGif(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
 uint32_t* phonePng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
 
 #endif

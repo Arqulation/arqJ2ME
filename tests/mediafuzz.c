@@ -25,6 +25,12 @@ static int read_(const uint8_t* data, size_t size) {
 	pixels = phoneJpeg(data, size, &w, &h);
 	read += pixels != NULL;
 	free(pixels);
+	pixels = phoneBmp(data, size, &w, &h);
+	read += pixels != NULL;
+	free(pixels);
+	pixels = phoneGif(data, size, &w, &h, &alpha);
+	read += pixels != NULL;
+	free(pixels);
 	for (int kind = 0; kind < 2; kind++) {
 		struct Tune tune = { 0 };
 		if (phoneTune(data, size, (enum TuneKind) kind, &tune)) {

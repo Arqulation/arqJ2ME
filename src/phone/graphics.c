@@ -604,6 +604,8 @@ NATIVE(decode) {
 	if (from <= length && count <= length - from && room >= 3) {
 		pixels = phonePng(data + from, count, &width, &height, &alpha);
 		pixels = pixels ? pixels : phoneJpeg(data + from, count, &width, &height);
+		pixels = pixels ? pixels : phoneGif(data + from, count, &width, &height, &alpha);
+		pixels = pixels ? pixels : phoneBmp(data + from, count, &width, &height);
 	}
 	args[0] = 0;
 	if (!pixels) {
