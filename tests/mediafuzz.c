@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
 			for (mz_uint k = 0; k < mz_zip_reader_get_num_files(&zip); k++) {
 				size_t length = 0;
 				uint8_t* const data = mz_zip_reader_extract_to_heap(&zip, k, &length, 0);
-				if (!data || length < 8 || length > 200000 || !read_(data, length)) {
+				if (!data || length < 8 || length > 600000 || !read_(data, length)) {
 					mz_free(data);
 					continue;
 				}

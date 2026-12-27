@@ -169,6 +169,7 @@ enum { FM_BYTES = 32, MOST_FM = 128, TUNE_VOICES = 0xF3, FM_DRUM = 0x80 };   // 
 enum TuneKind { TUNE_ANY, TUNE_TONES };
 struct Tune { uint8_t* data; size_t size; bool recorded; int32_t rate, ms; };
 bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
+bool phoneMp3(const uint8_t* data, size_t size, struct Tune* tune);   // (mp3.c)
 
 // The record stores' memory (store.c): made good when it isn't what the phone wrote
 void storeCheck(uint8_t* store);

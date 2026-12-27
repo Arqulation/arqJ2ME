@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 // Sound files into what sound.c plays: MIDI files (RP-001), MIDP's tone sequences, Nokia's ringing tones,
-// Yamaha's SMAF and WAVE files, and AMR ones by way of amr.c. Nothing in them is trusted.
+// Yamaha's SMAF and WAVE files, and AMR and MP3 ones by way of amr.c and mp3.c. Nothing in them is trusted.
 
 #include "phone/amr.h"
 #include "phone/phone.h"
@@ -392,6 +392,9 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 		width = little(format + 14, 2);
 	if (!channels || channels > 2 || rate < 1000 || rate > 96000 || length > 1 << 25) {
 		return false;
+	}
+	if (kind == 0x55) {
+		return phoneMp3(sound, length, tune);
 	}
 	int16_t* const out = malloc(length * 4 + 16);
 	size_t count = 0;
@@ -858,6 +861,9 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 		}
 		*tune = (struct Tune) { .data = (uint8_t*) speech, .size = count * 2, .recorded = true, .rate = AMR_HZ, .ms = (int32_t) (count / (AMR_HZ / 1000)) };
 		return true;
+	}
+	if (size >= 4 && (data[0] == 0xFF || !memcmp(data, "ID3", 3))) {
+		return phoneMp3(data, size, tune);
 	}
 	if (size >= 4 && data[0] == 0xFE && data[1] == 1) {
 		return readTones(data, size, tune);

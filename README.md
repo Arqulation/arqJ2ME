@@ -57,6 +57,8 @@ GPL-2.0-or-later: see [LICENSE](LICENSE). The phone's text is drawn with Inter, 
 Chinese, Japanese and Korean letters (`src/phone/letters.bin`) are made from Noto Sans CJK (© 2014-2021 Adobe);
 both are under the SIL Open Font License 1.1 (`arqulators/LICENSES/OFL-1.1.txt`).
 
+MP3 sound is read by dr_mp3 (`arqulators/deps/audio`), by David Reid, based on minimp3: public domain or MIT-0.
+
 The AMR decoder's trained tables (`src/phone/amr-tables.inc`) are from opencore-amr, under the Apache License 2.0
 (`LICENSES/Apache-2.0-opencore-amr.txt`); the decoder is arqJ2ME's own. That license goes with version 3 of the GPL
 and not with version 2, so a built core or app, which has the tables in it, is under GPL-3.0-or-later.
