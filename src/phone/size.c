@@ -107,6 +107,24 @@ static int judged(const struct Drawn* d, int* lead, bool* middle) {
 	return elected(d, true, lead, &rest);
 }
 
+// One in the middle that's drawn from the corner on, too, looks as wide as its right side is far
+static int inside(const struct Drawn* d, int best) {
+	int whole = 0, middle[SIZES] = { 0 };
+	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
+		int const x0 = d->boxes[i].x0, x1 = d->boxes[i].x1, n = d->boxes[i].count;
+		whole += !x0 && x1 == sizes[best].width ? n : 0;
+		for (int k = 0; k < SIZES; k++) {
+			middle[k] += x0 && x1 == sizes[best].width && x0 + x1 == WIDE && x1 - x0 == sizes[k].width && sizes[k].height == usual(sizes[k].width) ? n : 0;
+		}
+	}
+	for (int k = 0; k < SIZES; k++) {
+		if (middle[k] > 5 && middle[k] * 3 > whole) {
+			return k;
+		}
+	}
+	return best;
+}
+
 // A picture drawn over and over from the corner, or as far from it as from the other side, that a smaller size has no room
 // for: the size then went by what moves about on it
 static int behind(const struct Drawn* d, int best) {
@@ -209,8 +227,9 @@ static bool measure(const uint8_t* d, size_t size, int* width, int* height) {
 // as high too, or else the nearest; a picture that's much lower doesn't say, so then it's the commonest it
 // fits in, as it is for any that isn't just about as high in a game in 3D, or that isn't a PNG: those are banners and
 // backgrounds more often, so they have to be half as high as well.
+// big: there's one just as wide as the biggest phones', more than a strip
 // solid: it's a game in 3D, where pictures with sides that are powers of two are mostly what its models are painted with
-static int pictured(const struct Package* package, bool solid) {
+static int pictured(const struct Package* package, bool solid, bool* big) {
 	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
 	mz_zip_archive zip = { 0 };
 	int best = -1, highest = 0;
@@ -227,6 +246,7 @@ static int pictured(const struct Package* package, bool solid) {
 		int w, h;
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
 			bool const png = d[0] == 0x89;
+			*big |= w == 480 && h >= 100 && h != 320 && h <= 800;   // (480x320 is one that's turned)
 			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
 				// (So few phones were lower than 100 that it has to be just as high)
 				if (w != sizes[k].width || h * (sizes[k].height < 100 ? 1 : png ? 3 : 2) < sizes[k].height || h > sizes[k].height) {
@@ -565,7 +585,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	}
 	phoneClose(phone);
 	free(first);
-	best = best >= 0 && drawn ? behind(drawn, best) : best;
+	best = best >= 0 && drawn ? inside(drawn, behind(drawn, best)) : best;
 	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
 	for (int i = 0; best < 0 && drawn && i < DRAWN_PICTURES; i++) {   // (made for a screen higher than the trial's)
@@ -581,7 +601,8 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	if (best < 0 && soldFor(config->package, width, height)) {
 		return true;
 	}
-	best = best < 0 && !fits ? pictured(config->package, solid) : best;
+	bool big = false;
+	best = best < 0 && !fits ? pictured(config->package, solid, &big) : best;
 	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
@@ -597,6 +618,10 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	} else if (turned) {
 		*width = 640;   // most of those that say so were for phones like this
 		*height = 360;
+	} else if (big) {
+		*width = 480;
+		*height = 800;
+		return true;
 	}
 	// (Some that say so are for any phone, so what was found stays unless the game waits there to be turned)
 	if (best >= 0 && turned && *width < *height && still(config, *width, *height) && !still(config, *height, *width)) {
