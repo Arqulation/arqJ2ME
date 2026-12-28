@@ -23,6 +23,8 @@ struct Png {
 	unsigned key[3];
 	uint32_t* pixels;
 	bool alpha;
+	bool few;                   // a dot is one sample of 8 bits or less, and looks as colors has it
+	uint32_t colors[256];
 };
 
 static unsigned sample(const struct Png* p, const uint8_t* row, uint32_t n) {
@@ -57,6 +59,63 @@ static uint32_t dot(struct Png* p, const uint8_t* row, uint32_t x) {
 	return a << 24 | r << 16 | g << 8 | b;
 }
 
+static void unfilter(uint8_t* row, const uint8_t* above, size_t stride, size_t back, int filter) {
+	size_t i = 0;
+	switch (filter) {
+	case 1:
+		for (i = back; i < stride; i++) {
+			row[i] = (uint8_t) (row[i] + row[i - back]);
+		}
+		break;
+	case 2:
+		for (; above && i < stride; i++) {
+			row[i] = (uint8_t) (row[i] + above[i]);
+		}
+		break;
+	case 3:
+		for (; i < stride; i++) {
+			row[i] = (uint8_t) (row[i] + ((i >= back ? row[i - back] : 0) + (above ? above[i] : 0)) / 2);
+		}
+		break;
+	case 4:
+		// (With nothing on the left it's what's above, and with nothing above what's on the left)
+		for (; above && i < back && i < stride; i++) {
+			row[i] = (uint8_t) (row[i] + above[i]);
+		}
+		for (i = back; i < stride; i++) {
+			int const left = row[i - back], up = above ? above[i] : 0, corner = above ? above[i - back] : 0;
+			int const a = abs(up - corner), b = abs(left - corner), c = abs(left + up - 2 * corner);
+			row[i] = (uint8_t) (row[i] + (a <= b && a <= c ? left : b <= c ? up : corner));
+		}
+		break;
+	default: break;
+	}
+}
+
+// A row's dots, each step after the one before
+static void dots(struct Png* p, const uint8_t* row, uint32_t w, uint32_t* to, uint32_t step) {
+	uint32_t all = 0xFF000000;
+	if (p->few && p->depth == 8) {
+		for (uint32_t x = 0; x < w; x++) {
+			all &= to[x * step] = p->colors[row[x]];
+		}
+	} else if (p->few) {
+		for (uint32_t x = 0; x < w; x++) {
+			all &= to[x * step] = p->colors[sample(p, row, x)];
+		}
+	} else if (p->depth == 8 && (p->kind == 6 || (p->kind == 2 && !p->keyed))) {
+		int const size = p->samples;
+		for (uint32_t x = 0; x < w; x++, row += size) {
+			all &= to[x * step] = (size == 4 ? (uint32_t) row[3] << 24 : 0xFF000000) | (uint32_t) row[0] << 16 | (uint32_t) row[1] << 8 | row[2];
+		}
+	} else {
+		for (uint32_t x = 0; x < w; x++) {
+			to[x * step] = dot(p, row, x);
+		}
+	}
+	p->alpha |= all != 0xFF000000;
+}
+
 // One pass's rows, every dx by dy dots from x0, y0; false when the data ends first
 static bool pass(struct Png* p, uint8_t** at, uint8_t* end, uint32_t x0, uint32_t y0, uint32_t dx, uint32_t dy) {
 	uint32_t const w = (p->width - x0 + dx - 1) / dx, h = (p->height - y0 + dy - 1) / dy;
@@ -69,27 +128,9 @@ static bool pass(struct Png* p, uint8_t** at, uint8_t* end, uint32_t x0, uint32_
 		if ((size_t) (end - *at) < stride + 1) {
 			return false;
 		}
-		int const filter = **at;
 		uint8_t* const row = *at + 1;
-		for (size_t i = 0; i < stride; i++) {
-			int const left = i >= back ? row[i - back] : 0, up = above ? above[i] : 0, corner = above && i >= back ? above[i - back] : 0;
-			int add = 0;
-			switch (filter) {
-			case 1: add = left; break;
-			case 2: add = up; break;
-			case 3: add = (left + up) / 2; break;
-			case 4: {
-				int const guess = left + up - corner, a = abs(guess - left), b = abs(guess - up), c = abs(guess - corner);
-				add = a <= b && a <= c ? left : b <= c ? up : corner;
-				break;
-			}
-			default: break;
-			}
-			row[i] = (uint8_t) (row[i] + add);
-		}
-		for (uint32_t x = 0; x < w; x++) {
-			p->pixels[(y0 + y * dy) * p->width + x0 + x * dx] = dot(p, row, x);
-		}
+		unfilter(row, above, stride, back, **at);
+		dots(p, row, w, p->pixels + (y0 + y * dy) * p->width + x0, dx);
 		above = row;
 		*at += stride + 1;
 	}
@@ -154,6 +195,14 @@ uint32_t* phonePng(const uint8_t* data, size_t size, int* width, int* height, bo
 			break;
 		}
 		at += 12 + has;
+	}
+	if (p.samples == 1 && p.depth <= 8) {
+		for (unsigned i = 0; i < 1u << p.depth; i++) {
+			uint8_t const only = (uint8_t) (i << (8 - p.depth));
+			p.colors[i] = dot(&p, &only, 0);
+		}
+		p.few = true;
+		p.alpha = false;   // (what's in the picture says)
 	}
 	size_t const room = ((size_t) p.width * (size_t) p.samples * (size_t) p.depth / 8 + 2) * p.height * 2 + 64;
 	size_t got = 0;
