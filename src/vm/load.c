@@ -811,6 +811,19 @@ static bool wellKnown(struct Vm* vm) {
 	return vm->run != NULL;
 }
 
+// Games moved to another maker's phone bring that maker's classes along, written anew over the ones the new phone has.
+// One of them then extends a class of the game's own, which the game counts on, and all of them are used in place of
+// the library's. Copies that don't are most often the empty ones games are compiled against, and stay out.
+static bool ownMaker(const struct Vm* vm, const struct Class* copies) {
+	for (const struct Class* c = copies; c; c = c->next) {
+		const struct Class* const super = c->superName ? findClass(vm, c->superName) : NULL;
+		if (super && !super->library) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool loadProgram(struct Vm* vm, const struct VmConfig* config) {
 	if (!openJar(vm, libraryJar, librarySize, true)) {
 		return fail(vm, "the class library can't be read");
@@ -836,6 +849,7 @@ bool loadProgram(struct Vm* vm, const struct VmConfig* config) {
 	}
 	vm->classMask = room - 1;
 	vm->classCount = FIRST_CLASS;
+	struct Class* copies = NULL;   // the game's, of classes the library has
 	for (int i = 0; i < vm->fileCount; i++) {
 		const struct VmFile* const file = &vm->files[i];
 		size_t const n = strlen(file->name);
@@ -857,14 +871,28 @@ bool loadProgram(struct Vm* vm, const struct VmConfig* config) {
 		if (!s) {
 			return fail(vm, "out of memory");
 		}
-		// A game can't bring its own copy of a class the phone has
+		// A game can't bring its own copy of a class the phone has, but for a maker's: see ownMaker()
 		if ((s->class && !s->class->hidden) || (!c->library && !strncmp(c->name, "java/", 5))) {
+			if (!c->library && s->class && s->class->library && strncmp(c->name, "java", 4)) {
+				c->next = copies;
+				copies = c;
+			}
 			continue;
 		}
 		s->class = c;
 		c->id = vm->classCount;
 		vm->classes[vm->classCount++] = c;
 		numberLiterals(vm, c);
+	}
+	if (ownMaker(vm, copies)) {
+		for (struct Class* c = copies; c; c = c->next) {
+			struct Symbol* const s = symbolOf(vm, c->name, strlen(c->name));
+			c->id = s->class->id;
+			vm->classes[c->id] = c;
+			s->class = c;
+			numberLiterals(vm, c);
+		}
+		vm->ownMaker = true;
 	}
 	for (uint32_t i = FIRST_CLASS; i < vm->classCount; i++) {
 		struct Class* const c = vm->classes[i];

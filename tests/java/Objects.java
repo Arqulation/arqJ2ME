@@ -349,6 +349,7 @@ public class Objects {
     static void packages() {
         Elsewhere e = new Elsewhere();
         System.out.println(e.both() + "; " + e.name() + "; " + ((Named) e).name());
+        System.out.println(new com.nokia.mid.ui.TactileFeedback().both());
     }
 
     public static class Fresh {

@@ -136,6 +136,7 @@ struct Class {
 	const char* superName;
 	const uint8_t* interfaceList;
 	uint16_t directInterfaces;
+	struct Class* next;         // (of a list made while loading)
 };
 
 enum ClassState { CLASS_NEW, CLASS_RUNNING, CLASS_READY, CLASS_FAILED };
@@ -216,6 +217,7 @@ struct Vm {
 
 	struct Symbol* symbols; uint32_t symbolCount, symbolRoom;
 	void* memory;               // everything the program is made of
+	bool ownMaker;              // the game's copies of a phone maker's classes are used, not the library's
 	struct VmFile* files; int fileCount;
 	uint8_t* mark; uint32_t* markStack; size_t markCount, markRoom;
 	struct { uint32_t type; const struct Method* wanted; struct Method* found; } interfaceCache[1024];

@@ -60,3 +60,4 @@ true
 491913175298921379 81985529216486895 0.5 81985529216486896 50
 too deep, and back to 20 81985529216486895
 the package's own, replaced; the game's; the game's
+the package's own, the program's own copy

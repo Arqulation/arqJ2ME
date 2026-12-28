@@ -101,7 +101,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 		s->size = (uint32_t) vm->blockSize;
 		s->heapSize = heapSize;
 		s->program[0] = arqCrc32(libraryJar, librarySize);
-		s->program[1] = config->jar ? arqCrc32(config->jar, config->jarSize) : 0;
+		s->program[1] = config->jar ? arqCrc32(config->jar, config->jarSize) ^ vm->ownMaker : 0;   // (other classes, another program)
 		s->startMs = config->startMs;
 		s->budget = 1;
 		for (int i = 0; i < VM_THREADS; i++) {
