@@ -218,6 +218,46 @@ static int placed(const struct Drawn* d, bool fits) {
 }
 
 // How big the picture in a file is, whatever the file's called: false when it isn't one
+// A game that paints all beside its own screen and all below it, to have nothing left there: those say where it ends
+static int bordered(const struct Drawn* d, int best) {
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const own = &d->fills[i];
+		int const size = sizeOf(own->width, own->height);
+		if (own->x || own->y || own->count < 50 || size < 0) {
+			continue;
+		}
+		bool beside = false, below = false;
+		for (int k = 0; k < DRAWN_PICTURES; k++) {
+			const struct Placed* const p = &d->fills[k];
+			if (p->count * 2 > own->count) {
+				beside |= p->x == own->width && !p->y;
+				below |= !p->x && p->y == own->height;
+			}
+		}
+		if (beside && below) {
+			return size;
+		}
+	}
+	return best;
+}
+
+// A game that asks for its phone to be turned back upright paints the turned screen all the time, and has shown the
+// upright one: how high that is, 0 for a game that doesn't
+static int turnedBack(const struct Drawn* d, int width) {
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const p = &d->fills[i];
+		if (p->x || p->y || p->count < 50 || p->height != width || p->width <= width) {
+			continue;
+		}
+		for (int k = 0; k < DRAWN_PICTURES; k++) {
+			if ((d->pictures[k].count && exactly(&d->pictures[k], width, p->width)) || (d->fills[k].count && exactly(&d->fills[k], width, p->width))) {
+				return p->width;
+			}
+		}
+	}
+	return 0;
+}
+
 static bool measure(const uint8_t* d, size_t size, int* width, int* height) {
 	if (size < 33) {
 		return false;
@@ -635,6 +675,14 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	phoneClose(phone);
 	free(first);
 	best = best >= 0 && drawn ? framed(drawn, inside(drawn, behind(drawn, best))) : best;
+	best = best >= 0 && drawn ? bordered(drawn, best) : best;
+	int const tall = best >= 0 && drawn && sizes[best].width == sizes[best].height ? turnedBack(drawn, sizes[best].width) : 0;
+	if (tall) {
+		*width = sizes[best].width;
+		*height = tall;
+		free(drawn);
+		return true;
+	}
 	bool wide = false;   // (a size few phones had, so only for a game that says it's turned)
 	for (int i = 0; turned && drawn && i < DRAWN_PICTURES; i++) {
 		wide |= drawn->pictures[i].count > 5 && exactly(&drawn->pictures[i], 400, 240);
@@ -704,7 +752,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// Or it asks, in words, for a screen where it'd have a picture to show. What it says is to turn the phone, but some
 	// say so on any that isn't just as wide as theirs
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
-	if (stood && (few ? words >= WORDS : words != NOTHING)) {
+	if (stood && (best < 0 || w != h) && (few ? words >= WORDS : words != NOTHING)) {
 		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { h, w } };
 		for (size_t i = best < 0; i < (few ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
 			bool const common = i > 2 && i < 7;
