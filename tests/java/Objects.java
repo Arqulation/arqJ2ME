@@ -295,6 +295,7 @@ public class Objects {
         System.arraycopy(bytes, 0, bytes, 1, 3);
         System.out.println(bytes[0] + " " + bytes[1] + " " + bytes[2] + " " + bytes[3]);
         results();
+        packages();
     }
 
     // Methods with no variables, whose results go where their own frame was
@@ -329,6 +330,25 @@ public class Objects {
         } catch (StackOverflowError e) {
             System.out.println("too deep, and back to " + deep(20) + " " + wide());
         }
+    }
+
+    interface Named {
+        String name();
+    }
+
+    static class Elsewhere extends apart.Base implements Named {
+        public String name() {
+            return "the game's";
+        }
+
+        protected String open() {
+            return "replaced";
+        }
+    }
+
+    static void packages() {
+        Elsewhere e = new Elsewhere();
+        System.out.println(e.both() + "; " + e.name() + "; " + ((Named) e).name());
     }
 
     public static class Fresh {

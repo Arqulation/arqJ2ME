@@ -554,10 +554,22 @@ static bool overrides(const struct Method* m) {
 	return !(m->flags & (ACC_STATIC | ACC_PRIVATE)) && m->name[0] != '<';
 }
 
+static bool samePackage(const struct Class* a, const struct Class* b) {
+	const char* const x = strrchr(a->name, '/');
+	const char* const y = strrchr(b->name, '/');
+	return a == b || (x && y ? x - a->name == y - b->name && !memcmp(a->name, b->name, (size_t) (x - a->name)) : x == y);
+}
+
+// A method of the phone's own that a game can't know of. A game that happens to have one of the same name keeps both:
+// ours goes on calling ours.
+static bool hidden(const struct Method* m, const struct Class* from) {
+	return !(m->flags & ACC_PUBLIC) && (!(m->flags & ACC_PROTECTED) || (m->flags & ACC_FINAL)) && !samePackage(m->owner, from);
+}
+
 // Puts m in a class's table, over the one it overrides
 static void place(struct Class* c, struct Method* m, bool overriding) {
 	for (uint32_t i = 0; i < c->tableCount; i++) {
-		if (c->table[i]->name == m->name && c->table[i]->desc == m->desc) {
+		if (c->table[i]->name == m->name && c->table[i]->desc == m->desc && !hidden(c->table[i], m->owner)) {
 			if (overriding) {
 				m->index = (int32_t) i;
 				c->table[i] = m;

@@ -111,14 +111,18 @@ static struct Method* findInterface(struct Vm* vm, uint32_t type, const struct M
 		return vm->interfaceCache[slot].found;
 	}
 	const struct Class* const c = classOfType(vm, type);
-	for (uint32_t i = 0; i < c->tableCount; i++) {
-		if (c->table[i]->name == wanted->name && c->table[i]->desc == wanted->desc) {
-			vm->interfaceCache[slot].type = type;
-			vm->interfaceCache[slot].wanted = wanted;
-			return vm->interfaceCache[slot].found = c->table[i];
+	struct Method* found = NULL;
+	for (uint32_t i = 0; i < c->tableCount && !(found && found->flags & ACC_PUBLIC); i++) {   // (see hidden() in load.c)
+		if (c->table[i]->name == wanted->name && c->table[i]->desc == wanted->desc && (!found || c->table[i]->flags & ACC_PUBLIC)) {
+			found = c->table[i];
 		}
 	}
-	return NULL;
+	if (found) {
+		vm->interfaceCache[slot].type = type;
+		vm->interfaceCache[slot].wanted = wanted;
+		vm->interfaceCache[slot].found = found;
+	}
+	return found;
 }
 
 // --- Classes' initializers

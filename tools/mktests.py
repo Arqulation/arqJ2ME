@@ -22,7 +22,7 @@ def main():
         library, classes = os.path.join(folder, "library"), os.path.join(folder, "classes")
         os.makedirs(classes)
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mklib.py"), "--classes", library], check=True)
-        sources = sorted(os.path.join(JAVA, f) for f in os.listdir(JAVA) if f.endswith(".java"))
+        sources = sorted(os.path.join(at, f) for at, _, files in os.walk(JAVA) for f in files if f.endswith(".java"))
         subprocess.run(["javac", "-J-Xmx512m", "-source", "8", "-target", "8", "-bootclasspath", library, "-Xlint:-options", "-nowarn",
                         "-encoding", "UTF-8", "-g:lines", "-d", classes] + sources, check=True)
         import jasm
@@ -34,7 +34,7 @@ def main():
         with zipfile.ZipFile(os.path.join(TESTS, "tests.jar"), "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)), "Manifest-Version: 1.0\r\nMain-Class: Speed\r\n",
                        zipfile.ZIP_DEFLATED)
-            for name in sorted(os.listdir(classes)):
+            for name in sorted(os.path.relpath(os.path.join(at, f), classes) for at, _, files in os.walk(classes) for f in files):
                 with open(os.path.join(classes, name), "rb") as f:
                     z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), f.read(), zipfile.ZIP_DEFLATED)
         if sys.argv[1:] == ["--expect"]:
