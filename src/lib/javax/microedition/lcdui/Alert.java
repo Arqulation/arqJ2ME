@@ -126,7 +126,7 @@ public class Alert extends Screen {
     }
 
     private void time() {
-        until = isShown() && !stays() ? System.currentTimeMillis() + timeout : 0;
+        until = Display.PHONE.isShown(this) && !stays() ? System.currentTimeMillis() + timeout : 0;
     }
 
     void appear() {
@@ -199,7 +199,7 @@ public class Alert extends Screen {
     }
 
     int contentHeight() {
-        return lay(null, getWidth() - 4);
+        return lay(null, wide() - 4);
     }
 
     void paintScreen(Graphics g, int width) {

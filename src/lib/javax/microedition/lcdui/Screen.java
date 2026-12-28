@@ -26,7 +26,7 @@ public abstract class Screen extends Displayable {
 
     // The screen moves so these rows can be seen
     void reveal(int y, int h) {
-        int room = getHeight();
+        int room = high();
         if (y + h > scroll + room) {
             scroll = y + h - room;
         }
@@ -37,7 +37,7 @@ public abstract class Screen extends Displayable {
 
     // False when it's at the end already
     boolean scrollBy(int rows) {
-        int most = contentHeight() - getHeight();
+        int most = contentHeight() - high();
         int to = scroll + rows;
         to = to > most ? most : to;
         to = to < 0 ? 0 : to;
@@ -71,8 +71,8 @@ public abstract class Screen extends Displayable {
     }
 
     void paintContent(Graphics g) {
-        int w = getWidth();
-        int h = getHeight();
+        int w = wide();
+        int h = high();
         g.setColor(Look.PAPER);
         g.fillRect(0, 0, w, h);
         int all = contentHeight();

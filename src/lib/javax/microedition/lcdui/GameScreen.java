@@ -23,8 +23,8 @@ public abstract class GameScreen extends Canvas {
     }
 
     protected final void flush(int x, int y, int w, int h) {
-        int right = getWidth();
-        int bottom = getHeight();
+        int right = wide();
+        int bottom = high();
         if (x < 0) {
             w += x;
             x = 0;
@@ -41,14 +41,14 @@ public abstract class GameScreen extends Canvas {
     }
 
     protected final int keyStates() {
-        if (!isShown()) {
+        if (!Display.PHONE.isShown(this)) {
             return 0;
         }
         int keys = Display.PHONE.takeKeys();
         int states = 0;
         for (int key = 0; keys != 0; key++, keys >>>= 1) {
             if ((keys & 1) != 0) {
-                int action = getGameAction(Phone.code(key));
+                int action = action(Phone.code(key));
                 states |= action == 0 ? 0 : 1 << action;
             }
         }
@@ -56,6 +56,6 @@ public abstract class GameScreen extends Canvas {
     }
 
     boolean keysWanted(int key) {
-        return !quiet || getGameAction(Phone.code(key)) == 0;
+        return !quiet || action(Phone.code(key)) == 0;
     }
 }

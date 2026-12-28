@@ -111,13 +111,13 @@ public class List extends Screen implements Choice {
     // --- On the screen
 
     private void show() {
-        group.w = getWidth() - 4;
+        group.w = wide() - 4;
         reveal(group.focusY(), group.focusHeight());
         changed();
     }
 
     int contentHeight() {
-        return group.contentHeight(getWidth() - 4);
+        return group.contentHeight(wide() - 4);
     }
 
     void appear() {
@@ -147,7 +147,7 @@ public class List extends Screen implements Choice {
     }
 
     void tapped(int x, int y) {
-        int n = group.entryAt(y, getWidth() - 4);
+        int n = group.entryAt(y, wide() - 4);
         if (n >= 0) {
             group.at = n;
             changed();

@@ -62,6 +62,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] A sensor for how the phone is tilted (JSR 256), by the right stick or the device's own
 - [x] The web services of JSR 172, whose calls fail as they do out of reach
 - [x] A place for files (JSR 75), 2 MB of it, for the games that use one
+- [x] The contacts classes (JSR 75), with no lists in them, for the games that ask
 
 ## 4. 3D, and speed
 

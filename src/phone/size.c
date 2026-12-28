@@ -211,9 +211,11 @@ static uint32_t trialKeys(int frame) {
 	return frame >= 200 && frame < 206 ? 1u << KEY_SOFT_LEFT : frame >= 300 && frame % 50 < 6 ? 1u << KEY_FIRE : 0;
 }
 
+enum Words { NOTHING, NO_WORDS, WORDS, BARE_WORDS };
+
 // Whether the game does nothing but show one thing on this screen, whatever's pressed: "turn your phone", say.
-// words: whether that's no more than words, with no picture a quarter as high as the screen
-static bool stands(const struct PhoneConfig* config, int width, int height, bool* words) {
+// words: whether that's no more than words, with no picture a quarter as high as the screen, or none at all
+static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -229,7 +231,7 @@ static bool stands(const struct PhoneConfig* config, int width, int height, bool
 	uint32_t* const first = malloc(pixels * sizeof(*first));
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	bool same = phone && first && drawn;
-	*words = same;
+	bool small = true, plain = true;
 	for (int frame = 0; frame < FRAMES && same && !phone->vm->s->exited; frame++) {
 		// (The left soft key more than once, too: a question can come late)
 		uint32_t const keys = trialKeys(frame) | (frame >= 300 && (frame + 25) % 50 < 6 ? 1u << KEY_SOFT_LEFT : 0);
@@ -242,9 +244,14 @@ static bool stands(const struct PhoneConfig* config, int width, int height, bool
 		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
 	}
 	for (int i = 0; same && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
-		*words &= drawn->pictures[i].height * 4 < height;
+		small &= drawn->pictures[i].height * 4 < height;
 	}
-	*words &= same;
+	for (size_t i = 1; same && i < pixels && plain; i++) {
+		plain = first[i] == first[0];   // (nothing there at all: it's not done loading)
+	}
+	bool const gone = phone && phone->vm->s->exited;
+	same = same && !gone;
+	*words = gone || (same && plain) ? NOTHING : !same || !small ? NO_WORDS : drawn->pictures[0].count ? WORDS : BARE_WORDS;
 	if (phone) {
 		phone->drawn = NULL;
 	}
@@ -255,8 +262,33 @@ static bool stands(const struct PhoneConfig* config, int width, int height, bool
 }
 
 static bool still(const struct PhoneConfig* config, int width, int height) {
-	bool words;
+	enum Words words;
 	return stands(config, width, height, &words);
+}
+
+// Whether a game leaves this screen all one colour: some wait for the screen to be as high as it's on their phone
+static bool blank(const struct PhoneConfig* config, int width, int height) {
+	struct PhoneConfig trial = *config;
+	trial.width = width;
+	trial.height = height;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
+	bool plain = phone;
+	for (int frame = 0; frame < FRAMES && plain && !phone->vm->s->exited; frame++) {
+		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		for (int i = 1; i < width * height && plain; i++) {
+			plain = phone->state->screen[i] == phone->state->screen[0];
+		}
+	}
+	plain = plain && !phone->vm->s->exited;
+	phoneClose(phone);
+	return plain;
 }
 
 // A game with a small board in the middle can have a picture to go around it, for the one screen it's as big as. A
@@ -354,11 +386,91 @@ static bool stated(const struct Package* package, int* width, int* height, bool*
 	return false;
 }
 
-bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
-	bool turned = false;
-	if (stated(config->package, width, height, &turned)) {
-		return true;
+static int two(const uint8_t* d) {
+	return d[0] << 8 | d[1];
+}
+
+// Whether a screen of the game's own in this class has methods for its width and height that just give a number
+static bool answers(const uint8_t* d, size_t size, int* width, int* height) {
+	static const char* const screens[] = { "javax/microedition/lcdui/Canvas", "javax/microedition/lcdui/game/GameCanvas", "com/nokia/mid/ui/FullCanvas" };
+	if (size < 24 || memcmp(d, "\xCA\xFE\xBA\xBE", 4)) {
+		return false;
 	}
+	int const count = two(d + 8);
+	uint32_t* const at = calloc((size_t) count + 1, sizeof(*at));
+	size_t p = 10;
+	int answer[2] = { 0 };
+	bool good = at;
+	for (int i = 1; good && i < count; i++) {
+		static const uint8_t sizes[19] = { 0, 0, 0, 5, 5, 9, 9, 3, 3, 5, 5, 5, 5, 0, 0, 4, 3, 5, 5 };
+		at[i] = (uint32_t) p;
+		int const tag = p + 3 <= size ? d[p] : 0;
+		size_t const n = tag == 1 ? 3 + (size_t) two(d + p + 1) : tag < 19 ? sizes[tag] : 0;
+		i += tag == 5 || tag == 6;
+		p += n;
+		good = n && p + 8 <= size;
+	}
+#define TEXT(i, text) ((i) > 0 && (i) < count && at[i] && d[at[i]] == 1 && (size_t) two(d + at[i] + 1) == strlen(text) && !memcmp(d + at[i] + 3, text, strlen(text)))
+	int const above = good ? two(d + p + 4) : 0;
+	bool screen = false;
+	for (int i = 0; i < 3 && good && above > 0 && above < count && at[above] && d[at[above]] == 7; i++) {
+		screen |= TEXT(two(d + at[above] + 1), screens[i]);
+	}
+	good = good && screen;
+	p += good ? 8 + 2 * (size_t) two(d + p + 6) : 0;
+	for (int kind = 0; good && kind < 2; kind++) {   // (its fields, then its methods)
+		int const members = p + 2 <= size ? two(d + p) : 0;
+		p += 2;
+		for (int m = 0; good && m < members; m++) {
+			good = p + 8 <= size;
+			int const name = good ? two(d + p + 2) : 0, type = good ? two(d + p + 4) : 0, more = good ? two(d + p + 6) : 0;
+			p += 8;
+			for (int a = 0; good && a < more; a++) {
+				good = p + 6 <= size;
+				size_t const length = good ? (size_t) two(d + p + 2) << 16 | (size_t) two(d + p + 4) : 0;
+				good = good && length <= size - p - 6;
+				const uint8_t* const code = d + p + 14;
+				if (good && kind && length >= 12 && TEXT(two(d + p), "Code") && TEXT(type, "()I") && !d[p + 10] && !d[p + 11] && !d[p + 12]) {
+					int const n = d[p + 13], value = n == 4 && code[0] == 0x11 && code[3] == 0xAC ? two(code + 1) : n == 3 && code[0] == 0x10 && code[2] == 0xAC ? code[1] : 0;
+					answer[0] = TEXT(name, "getWidth") ? value : answer[0];
+					answer[1] = TEXT(name, "getHeight") ? value : answer[1];
+				}
+				p += 6 + length;
+			}
+		}
+	}
+#undef TEXT
+	free(at);
+	if (!good || answer[0] < 96 || answer[0] > 800 || answer[1] < 64 || answer[1] > 800) {
+		return false;
+	}
+	*width = answer[0];
+	*height = answer[1];
+	return true;
+}
+
+// A game made for one phone can say how big its screen is in the place of the phone's own answer
+static bool answered(const struct Package* package, int* width, int* height) {
+	mz_zip_archive zip = { 0 };
+	bool found = false;
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return false;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && !found; i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size > 1 << 20 || !strstr(about.m_filename, ".class")) {
+			continue;
+		}
+		size_t const size = (size_t) about.m_uncomp_size;
+		uint8_t* const d = malloc(size + 1);
+		found = d && mz_zip_reader_extract_to_mem(&zip, i, d, size, 0) && answers(d, size, width, height);
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	return found;
+}
+
+static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, int* height) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -433,18 +545,28 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	// One that did nothing at all may be waiting for that too, without saying so
 	int const w = best >= 0 || turned ? *width : 240, h = best >= 0 || turned ? *height : 320;
 	bool const idle = !moved && !turned, few = highest * 4 < h;
-	bool words = false, others;
+	enum Words words = NO_WORDS, there = NOTHING;
 	bool const stood = (idle || few) && stands(config, w, h, &words);
 	if (idle && stood && !still(config, h, w)) {
 		*width = best >= 0 ? h : 640;
 		*height = best >= 0 ? w : 360;
 		return true;
 	}
-	// Or it asks, in words, for a screen where it'd have a picture to show
-	if (stood && few && words) {
-		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { h, w } };
+	static const int others[][2] = { { 240, 320 }, { 360, 640 }, { 176, 208 }, { 128, 160 } };
+	for (int i = 0; i < 4 && best >= 0 && !turned && h < 320 && blank(config, w, h); i++) {
+		if ((others[i][0] != w || others[i][1] != h) && !blank(config, others[i][0], others[i][1])) {
+			*width = others[i][0];
+			*height = others[i][1];
+			return true;
+		}
+	}
+	// Or it asks, in words, for a screen where it'd have a picture to show. What it says is to turn the phone, but some
+	// say so on any that isn't just as wide as theirs
+	if (stood && few && words >= WORDS) {
+		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { h, w } };
 		for (size_t i = best < 0; i < sizeof(tries) / sizeof(*tries); i++) {   // (the one turned comes last when it was a guess)
-			if ((tries[i][0] != w || tries[i][1] != h) && (!stands(config, tries[i][0], tries[i][1], &others) || !others)) {
+			bool const common = i > 2 && i < 7;
+			if ((tries[i][0] != w || tries[i][1] != h) && (!common || words == BARE_WORDS) && (stands(config, tries[i][0], tries[i][1], &there), there == NO_WORDS)) {
 				*width = tries[i][0];
 				*height = tries[i][1];
 				return true;
@@ -452,6 +574,21 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		}
 	}
 	return best >= 0 || turned;
+}
+
+bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+	bool turned = false;
+	if (stated(config->package, width, height, &turned)) {
+		return true;
+	}
+	int w, h;
+	bool const known = drawnFor(config, turned, width, height), told = answered(config->package, &w, &h);
+	// (Its answer can have room for a touch screen's keys that this copy doesn't draw)
+	if (told && !(known && *width <= w && *height <= h)) {
+		*width = w;
+		*height = h;
+	}
+	return known || told;
 }
 
 // By the classes of its own a maker's phones had

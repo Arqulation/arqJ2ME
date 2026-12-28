@@ -70,7 +70,7 @@ public class TextBox extends Screen {
     }
 
     int contentHeight() {
-        return field.contentHeight(getWidth() - 4);
+        return field.contentHeight(wide() - 4);
     }
 
     void paintScreen(Graphics g, int width) {
@@ -80,7 +80,7 @@ public class TextBox extends Screen {
     }
 
     private void show() {
-        field.w = getWidth() - 4;
+        field.w = wide() - 4;
         reveal(field.focusY(), field.focusHeight());
         changed();
     }

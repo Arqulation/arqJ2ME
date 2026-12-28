@@ -39,6 +39,6 @@ public abstract class GameCanvas extends GameScreen {
     }
 
     public void flushGraphics() {
-        flush(0, 0, getWidth(), getHeight());
+        flush(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE);   // (all there is)
     }
 }

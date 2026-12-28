@@ -48,13 +48,22 @@ public abstract class Displayable {
         return bottom() - top();
     }
 
+    // The same, for what the phone does itself: a game can answer the two above with a size of its own
+    final int wide() {
+        return Display.PHONE.width;
+    }
+
+    final int high() {
+        return bottom() - top();
+    }
+
     protected void sizeChanged(int w, int h) {
     }
 
     // Tells it its size when that isn't what it was last told
     void settle() {
-        int w = getWidth();
-        int h = getHeight();
+        int w = wide();
+        int h = high();
         if (w != lastWidth || h != lastHeight) {
             lastWidth = w;
             lastHeight = h;
@@ -63,7 +72,7 @@ public abstract class Displayable {
     }
 
     void changed() {
-        if (isShown()) {
+        if (Display.PHONE.isShown(this)) {
             settle();
             Display.PHONE.repaint(this, 0, 0, Display.PHONE.width, Display.PHONE.height);
         }

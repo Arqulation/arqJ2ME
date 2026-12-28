@@ -70,6 +70,11 @@ public abstract class Canvas extends Displayable {
     private static final int[] GAMES = { FIRE, GAME_A, UP, GAME_B, LEFT, FIRE, RIGHT, GAME_C, DOWN, GAME_D };
 
     public int getGameAction(int code) {
+        return action(code);
+    }
+
+    // The same whatever a game has put in its place
+    static int action(int code) {
         int key = Phone.key(code);
         switch (key) {
             case Phone.UP: return UP;
@@ -138,17 +143,17 @@ public abstract class Canvas extends Displayable {
         int bottom = y > 0 && h > Integer.MAX_VALUE - y ? Integer.MAX_VALUE : y + h;
         x = x < 0 ? 0 : x;
         y = y < 0 ? 0 : y;
-        right = right > getWidth() ? getWidth() : right;
-        bottom = bottom > getHeight() ? getHeight() : bottom;
+        right = right > wide() ? wide() : right;
+        bottom = bottom > high() ? high() : bottom;
         Display.PHONE.repaint(this, x, y + top(), right - x, bottom - y);
     }
 
     public final void repaint() {
-        repaint(0, 0, getWidth(), getHeight());
+        repaint(0, 0, wide(), high());
     }
 
     public final void serviceRepaints() {
-        if (isShown()) {
+        if (Display.PHONE.isShown(this)) {
             Display.PHONE.paintNow();
         }
     }

@@ -142,7 +142,7 @@ public class Form extends Screen {
             return;
         }
         placed = true;
-        int width = getWidth() - 4;
+        int width = wide() - 4;
         int y = 1;
         int first = 0;
         int used = 0;
@@ -230,7 +230,7 @@ public class Form extends Screen {
     }
 
     private boolean move(boolean down) {
-        int room = getHeight();
+        int room = high();
         int at = focus == null ? (down ? -1 : items.size()) : items.indexOf(focus);
         for (int i = at + (down ? 1 : -1); i >= 0 && i < items.size(); i += down ? 1 : -1) {
             Item item = get(i);
