@@ -36,6 +36,20 @@ static bool fitsWidth(const struct Drawn* d) {
 	return bands > 1 && middle;
 }
 
+// The commonest height of the screens that are this wide
+static int usual(int width) {
+	return width == 128 ? 160 : width == 176 ? 208 : width == 240 ? 320 : 0;
+}
+
+static int sizeOf(int width, int height) {
+	for (int k = 0; k < SIZES; k++) {
+		if (sizes[k].width == width && sizes[k].height == height) {
+			return k;
+		}
+	}
+	return -1;
+}
+
 // The size with the most votes, the smaller of two; -1 when most are for a screen of any size, or there are none.
 // middle: whether they're mostly for something in the middle, which can be a title smaller than the game's screen
 static int elected(const struct Drawn* d, bool fits, int* lead, bool* middle) {
@@ -57,7 +71,7 @@ static int elected(const struct Drawn* d, bool fits, int* lead, bool* middle) {
 		for (int k = 0; k < SIZES; k++) {
 			int const sw = sizes[k].width, sh = sizes[k].height;
 			int const vote = w == sw && h == sh ? 4 * n : w == sw && h < sh ? (sh - h <= 40 ? 2 * n : n) : w == sw && h - sh <= 3 && !exact ? n : h == sh && h < HIGH && w <= sw && x1 - x0 >= sw / 2 ? n : 0;   // (as high as the trial's own screen says nothing)
-			votes[k] += vote;
+			votes[k] += vote + (!x0 && !y0 && w == sw && h == HIGH && sh == usual(sw) ? n : 0);   // (a band just as wide, as high as any screen)
 			centred[k] += w < x1 ? vote : 0;
 		}
 	}
@@ -91,6 +105,43 @@ static int judged(const struct Drawn* d, int* lead, bool* middle) {
 	}
 	bool rest;
 	return elected(d, true, lead, &rest);
+}
+
+// A picture drawn over and over from the corner, or as far from it as from the other side, that a smaller size has no room
+// for: the size then went by what moves about on it
+static int behind(const struct Drawn* d, int best) {
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const p = &d->pictures[i];
+		int const w = p->width + 2 * p->x, h = p->height + 2 * p->y;
+		if (p->count > 50 && p->x >= 0 && p->x <= 8 && p->y <= 0 && p->y >= -8 && usual(w) && w > sizes[best].width && h > sizes[best].height && h * 4 > usual(w) * 3 && h <= usual(w)) {
+			return sizeOf(w, usual(w));
+		}
+	}
+	return best;
+}
+
+// A game that's as wide as any screen, but never higher than one phone's. Or one with a picture just as big as a phone's
+// screen, and a bar above it
+static int low(const struct Drawn* d) {
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const p = &d->pictures[i];
+		if (p->count > 5 && !p->x && p->y > 0 && p->height == usual(p->width)) {
+			return sizeOf(p->width, p->height);
+		}
+	}
+	int all = 0, most = 0, height = 0;
+	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
+		int const n = d->boxes[i].count;
+		all += n;
+		if (!d->boxes[i].x0 && d->boxes[i].x1 == WIDE && !d->boxes[i].y0 && n > most) {
+			most = n;
+			height = d->boxes[i].y1;
+		}
+	}
+	if (most < 100 || most * 10 < all * 9) {
+		return -1;
+	}
+	return height == 149 || height == 160 ? sizeOf(128, height) : -1;
 }
 
 // The size with its top left corner, were it in the middle of the big screen, where the game puts a picture as wide
@@ -514,13 +565,24 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	}
 	phoneClose(phone);
 	free(first);
+	best = best >= 0 && drawn ? behind(drawn, best) : best;
+	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
+	for (int i = 0; best < 0 && drawn && i < DRAWN_PICTURES; i++) {   // (made for a screen higher than the trial's)
+		if (drawn->fills[i].count > 5 && !drawn->fills[i].x && !drawn->fills[i].y && drawn->fills[i].width == 480 && drawn->fills[i].height == 800) {
+			free(drawn);
+			*width = 480;
+			*height = 800;
+			return true;
+		}
+	}
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
 	if (best < 0 && soldFor(config->package, width, height)) {
 		return true;
 	}
 	best = best < 0 && !fits ? pictured(config->package, solid) : best;
+	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
