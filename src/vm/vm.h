@@ -226,6 +226,7 @@ struct Vm {
 	void* user;
 	void* printUser;
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
+	int told;                   // how many exceptions the program has had printed
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
 	const struct NativeName* natives[12];
 	bool tracing;               // log every exception made, caught or not (for the test programs)

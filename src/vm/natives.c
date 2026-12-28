@@ -257,7 +257,17 @@ static void printLine(struct Vm* vm, const char* line) {
 		vm->print(vm->printUser, "\n", 1);
 	}
 }
-NATIVE(throwablePrint) { describeThrowable(vm, REF(0), printLine); return NATIVE_OK; }
+enum { MOST_TOLD = 200 };
+NATIVE(throwablePrint) {
+	// (Some print the same few every frame, which takes far longer than their game does)
+	if (vm->print && vm->told < MOST_TOLD) {
+		describeThrowable(vm, REF(0), printLine);
+		if (++vm->told == MOST_TOLD) {
+			printLine(vm, "(that was the last exception shown)");
+		}
+	}
+	return NATIVE_OK;
+}
 
 // --- String
 

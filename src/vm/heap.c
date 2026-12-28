@@ -248,10 +248,13 @@ void collect(struct Vm* vm) {
 	// The space between the objects reached is the new holes, the lowest first
 	uint32_t gap = 8, last = 0, inUse = 0;
 	s->holes = 0;
-	for (size_t i = 0; i <= bytes; i++) {
-		unsigned bits = i < bytes ? vm->mark[i] : 1;
+	for (size_t i = 0; i <= bytes; i += 8) {   // (eight bytes of marks at a time; the heap's size is a power of two)
+		uint64_t bits = 1;
+		if (i < bytes) {
+			memcpy(&bits, vm->mark + i, sizeof(bits));
+		}
 		for (; bits; bits &= bits - 1) {
-			uint32_t const at = i < bytes ? (uint32_t) i * 64 + (uint32_t) __builtin_ctz(bits) * 8 : s->heapSize;
+			uint32_t const at = i < bytes ? (uint32_t) i * 64 + (uint32_t) __builtin_ctzll(bits) * 8 : s->heapSize;
 			uint32_t const size = at > gap ? at - gap : 0;
 			if (size >= SMALLEST_HOLE) {
 				put32(vm, gap, TYPE_FREE);
