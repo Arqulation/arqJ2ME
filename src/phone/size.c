@@ -138,6 +138,35 @@ static int behind(const struct Drawn* d, int best) {
 	return best;
 }
 
+static bool exactly(const struct Placed* p, int width, int height) {
+	return p->width == width && p->height == height;
+}
+
+// A picture as big as a phone's screen in the middle of this one, there most of the time: what's outside it was placed by
+// this screen's sides. Or, when nothing's as big as the size found, a box as big as another one filled from the corner on
+static int framed(const struct Drawn* d, int best) {
+	int const width = sizes[best].width, height = sizes[best].height;
+	bool seen = false;
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const p = &d->pictures[i];
+		int const k = p->count > 100 && p->x > 0 && p->y > 0 && 2 * p->x + p->width == WIDE && 2 * p->y + p->height == HIGH ? sizeOf(p->width, p->height) : -1;
+		if (k >= 0 && p->width >= 176 && p->height >= 208 && p->width < width && p->height < height) {
+			return k;
+		}
+		seen |= exactly(p, width, height) || exactly(&d->fills[i], width, height);
+	}
+	for (int i = 0; i < DRAWN_BOXES && !seen; i++) {
+		seen = d->boxes[i].count && d->boxes[i].x1 - d->boxes[i].x0 == width && d->boxes[i].y1 - d->boxes[i].y0 == height;
+	}
+	for (int i = 0; i < DRAWN_PICTURES && !seen; i++) {
+		const struct Placed* const p = &d->fills[i];
+		if (p->count > 50 && !p->x && !p->y && (exactly(p, 240, 320) || exactly(p, 240, 400))) {
+			return sizeOf(p->width, p->height);
+		}
+	}
+	return best;
+}
+
 // A game that's as wide as any screen, but never higher than one phone's. Or one with a picture just as big as a phone's
 // screen, and a bar above it
 static int low(const struct Drawn* d) {
@@ -283,10 +312,27 @@ static uint32_t trialKeys(int frame) {
 }
 
 enum Words { NOTHING, NO_WORDS, WORDS, BARE_WORDS };
+enum { MOST_COLORS = 256 };
+
+static int colorsOf(const uint32_t* dots, size_t count) {
+	uint32_t seen[MOST_COLORS];
+	int n = 0;
+	for (size_t i = 0; i < count && n < MOST_COLORS; i++) {
+		int k = 0;
+		while (k < n && seen[k] != dots[i]) {
+			k++;
+		}
+		if (k == n) {
+			seen[n++] = dots[i];
+		}
+	}
+	return n;
+}
 
 // Whether the game does nothing but show one thing on this screen, whatever's pressed: "turn your phone", say.
 // words: whether that's no more than words, with no picture a quarter as high as the screen, or none at all
-static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words) {
+// colors: how many it has there, up to MOST_COLORS
+static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -323,6 +369,7 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 	bool const gone = phone && phone->vm->s->exited;
 	same = same && !gone;
 	*words = gone || (same && plain) ? NOTHING : !same || !small ? NO_WORDS : drawn->pictures[0].count ? WORDS : BARE_WORDS;
+	*colors = same ? colorsOf(first, pixels) : 0;
 	if (phone) {
 		phone->drawn = NULL;
 	}
@@ -334,7 +381,8 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 
 static bool still(const struct PhoneConfig* config, int width, int height) {
 	enum Words words;
-	return stands(config, width, height, &words);
+	int colors;
+	return stands(config, width, height, &words, &colors);
 }
 
 // Whether a game leaves this screen all one colour: some wait for the screen to be as high as it's on their phone
@@ -433,7 +481,7 @@ static bool soldFor(const struct Package* package, int* width, int* height) {
 }
 
 // What the game's own attributes say: true for its size, or else whether it's for a phone that's turned
-static bool stated(const struct Package* package, int* width, int* height, bool* turned) {
+static bool stated(const struct Package* package, int* width, int* height, bool* turned, bool* upright) {
 	static const char* const measures[] = { "Nokia-MIDlet-Original-Display-Size", "SEMC-Screen-Size" };
 	static const char* const ways[] = { "Nokia-MIDlet-App-Orientation", "MIDlet-ScreenMode" };
 	char value[64];
@@ -448,10 +496,11 @@ static bool stated(const struct Package* package, int* width, int* height, bool*
 	if (sized(package, "Glu-Screen_Width_Fixed", "Glu-Screen_Height_Fixed", width, height)) {
 		return true;
 	}
-	*turned = false;
+	*turned = *upright = false;
 	for (int i = 0; i < 2 && !*turned; i++) {
 		if (packageAttribute(package, ways[i], value, sizeof(value))) {
 			*turned = startsWith(value, "landscape");
+			*upright = startsWith(value, "portrait");
 		}
 	}
 	return false;
@@ -541,7 +590,7 @@ static bool answered(const struct Package* package, int* width, int* height) {
 	return found;
 }
 
-static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, int* height) {
+static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -585,7 +634,11 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	}
 	phoneClose(phone);
 	free(first);
-	best = best >= 0 && drawn ? inside(drawn, behind(drawn, best)) : best;
+	best = best >= 0 && drawn ? framed(drawn, inside(drawn, behind(drawn, best))) : best;
+	bool wide = false;   // (a size few phones had, so only for a game that says it's turned)
+	for (int i = 0; turned && drawn && i < DRAWN_PICTURES; i++) {
+		wide |= drawn->pictures[i].count > 5 && exactly(&drawn->pictures[i], 400, 240);
+	}
 	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
 	for (int i = 0; best < 0 && drawn && i < DRAWN_PICTURES; i++) {   // (made for a screen higher than the trial's)
@@ -616,8 +669,8 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 		*width = sizes[best].width;
 		*height = sizes[best].height;
 	} else if (turned) {
-		*width = 640;   // most of those that say so were for phones like this
-		*height = 360;
+		*width = wide ? 400 : 640;   // most of those that say so were for phones like the second
+		*height = wide ? 240 : 360;
 	} else if (big) {
 		*width = 480;
 		*height = 800;
@@ -633,8 +686,9 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	int const w = best >= 0 || turned ? *width : 240, h = best >= 0 || turned ? *height : 320;
 	bool const idle = !moved && !turned, few = highest * 4 < h;
 	enum Words words = NO_WORDS, there = NOTHING;
-	bool const stood = (idle || few) && stands(config, w, h, &words);
-	if (idle && stood && !still(config, h, w)) {
+	int colors = 0, more = 0;
+	bool const stood = (idle || few) && stands(config, w, h, &words, &colors);
+	if (idle && stood && !upright && !still(config, h, w)) {
 		*width = best >= 0 ? h : 640;
 		*height = best >= 0 ? w : 360;
 		return true;
@@ -649,11 +703,16 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 	}
 	// Or it asks, in words, for a screen where it'd have a picture to show. What it says is to turn the phone, but some
 	// say so on any that isn't just as wide as theirs
-	if (stood && few && words >= WORDS) {
+	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
+	if (stood && (few ? words >= WORDS : words != NOTHING)) {
 		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { h, w } };
-		for (size_t i = best < 0; i < sizeof(tries) / sizeof(*tries); i++) {   // (the one turned comes last when it was a guess)
+		for (size_t i = best < 0; i < (few ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
 			bool const common = i > 2 && i < 7;
-			if ((tries[i][0] != w || tries[i][1] != h) && (!common || words == BARE_WORDS) && (stands(config, tries[i][0], tries[i][1], &there), there == NO_WORDS)) {
+			if (upright && tries[i][0] > tries[i][1]) {
+				continue;
+			}
+			if ((tries[i][0] != w || tries[i][1] != h) && (!common || words == BARE_WORDS) && (stands(config, tries[i][0], tries[i][1], &there, &more), there == NO_WORDS) &&
+					(few || (more > 64 && more > 4 * colors))) {
 				*width = tries[i][0];
 				*height = tries[i][1];
 				return true;
@@ -664,12 +723,12 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, int* width, 
 }
 
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
-	bool turned = false;
-	if (stated(config->package, width, height, &turned)) {
+	bool turned = false, upright = false;
+	if (stated(config->package, width, height, &turned, &upright)) {
 		return true;
 	}
 	int w, h;
-	bool const known = drawnFor(config, turned, width, height), told = answered(config->package, &w, &h);
+	bool const known = drawnFor(config, turned, upright, width, height), told = answered(config->package, &w, &h);
 	// (Its answer can have room for a touch screen's keys that this copy doesn't draw)
 	if (told && !(known && *width <= w && *height <= h)) {
 		*width = w;
