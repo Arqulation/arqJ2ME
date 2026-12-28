@@ -117,6 +117,26 @@ NATIVE(phoneEvent) {
 	return NATIVE_OK;
 }
 
+// Where the method that called the library's was called from
+NATIVE(phoneCaller) {
+	const int32_t* const stack = stackOf(vm, vm->s->current);
+	int32_t const f = stack[currentThread(vm)->frame + FRAME_PREVIOUS];
+	args[0] = f < 0 ? -1 : (int32_t) ((uint32_t) stack[f + FRAME_METHOD] << 16 ^ (uint32_t) stack[f + FRAME_PC]);
+	return NATIVE_OK;
+}
+
+// Whether the screen is all one color
+NATIVE(phoneBlank) {
+	const struct PhoneState* const s = phoneOf(vm)->state;
+	int const count = s->width * s->height;
+	int i = 1;
+	while (i < count && s->screen[i] == s->screen[0]) {
+		i++;
+	}
+	args[0] = i >= count;
+	return NATIVE_OK;
+}
+
 NATIVE(phoneWidth) { args[0] = phoneOf(vm)->state->width; return NATIVE_OK; }
 NATIVE(phoneHeight) { args[0] = phoneOf(vm)->state->height; return NATIVE_OK; }
 NATIVE(phoneLayout) { args[0] = (int32_t) ((uint32_t) phoneOf(vm)->state->layout % KEY_LAYOUTS); return NATIVE_OK; }
@@ -162,6 +182,8 @@ const struct NativeName phoneNatives[] = {
 	{ "arq/Phone.park(J)V", phonePark },
 	{ "arq/Phone.unpark()V", phoneUnpark },
 	{ "arq/Phone.event([I)I", phoneEvent },
+	{ "arq/Phone.caller()I", phoneCaller },
+	{ "arq/Phone.blank()Z", phoneBlank },
 	{ "arq/Phone.width()I", phoneWidth },
 	{ "arq/Phone.height()I", phoneHeight },
 	{ "arq/Phone.keys()I", phoneKeys },

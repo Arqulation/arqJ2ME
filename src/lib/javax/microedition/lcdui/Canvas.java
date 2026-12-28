@@ -30,6 +30,10 @@ public abstract class Canvas extends Displayable {
 
     private boolean full;
     private boolean barred;    // the game asked for less than the full screen, and there are some that wait to see the difference
+    private boolean asked;     // for its height, before it was the full screen
+    private boolean awaited;   // the game may be waiting for its height to change: from where it asks, and since when
+    private int asker;
+    private long since;
     private boolean told;      // showNotify was called, and hideNotify not since
 
     protected Canvas() {
@@ -45,10 +49,31 @@ public abstract class Canvas extends Displayable {
 
     public void setFullScreenMode(boolean mode) {
         if (full != mode || barred == mode) {
+            awaited = mode && asked && !barred;
             full = mode;
             barred = !mode;
             changed();
         }
+    }
+
+    // A canvas has the whole screen from the start here, where a phone's grows a moment after setFullScreenMode. Some
+    // games do nothing until they see that: one that has asked from the same place for a second, with nothing on the
+    // screen yet, is told once what it was before.
+    public int getHeight() {
+        int high = super.getHeight();
+        asked = true;
+        if (awaited) {
+            int from = Phone.caller();
+            long now = System.currentTimeMillis();
+            if (from != asker) {
+                asker = from;
+                since = now;
+            } else if (now - since >= 1000) {
+                awaited = false;
+                return Phone.blank() ? high - Look.SOFT_HEIGHT : high;
+            }
+        }
+        return high;
     }
 
     public boolean isDoubleBuffered() {

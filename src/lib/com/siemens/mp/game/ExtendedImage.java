@@ -37,7 +37,7 @@ public class ExtendedImage extends NativeMem {
     }
 
     public void setPixels(byte[] pixels, int x, int y, int w, int h) {
-        for (int i = 0; i < w * h; i++) {
+        for (int i = 0; i < w * h && i >> 3 < pixels.length; i++) {   // (games give less than they say)
             setPixel(x + i % w, y + i / w, (byte) (pixels[i >> 3] >> 7 - (i & 7) & 1));
         }
     }

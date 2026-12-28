@@ -18,7 +18,7 @@ public class AudioClip {
     private final Sound sound;
 
     private static void check(int type) {
-        if (type < TYPE_MMF || type > TYPE_MIDI) {
+        if (type < 0 || type > TYPE_MIDI) {   // (games give 0 for a TYPE_MMF)
             throw new IllegalArgumentException();
         }
     }
@@ -43,7 +43,7 @@ public class AudioClip {
     }
 
     public void play(int loop, int volume) {
-        if (loop < 0 || loop > 255 || volume < 0 || volume > 5) {
+        if (loop < 0 || volume < 0) {
             throw new IllegalArgumentException();
         }
         synchronized (AudioClip.class) {
@@ -53,7 +53,7 @@ public class AudioClip {
             heard = this;
             sound.stop();
             sound.seek(0);
-            sound.setVolume(volume * 20);
+            sound.setVolume(volume > 5 ? 100 : volume * 20);   // (5 is the loudest, and games give 255)
             sound.start(loop == 0 ? 1 : loop);
         }
     }

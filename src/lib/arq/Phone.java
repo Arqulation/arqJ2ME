@@ -45,6 +45,8 @@ public final class Phone {
     // The next event's type, with its two numbers in e[1] and e[2]
     public static native int event(int[] e);
 
+    public static native int caller();
+    public static native boolean blank();
     public static native int width();
 
     public static native int height();
