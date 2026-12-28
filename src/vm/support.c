@@ -50,7 +50,11 @@ enum NativeDone throwNew(struct Vm* vm, const char* class, const char* format, .
 		s->pending = s->roots[ROOT_NO_MEMORY];
 		return NATIVE_THROW;
 	}
-	const struct Class* const c = findClass(vm, class);
+	// (Mostly the same one again, for the few games that go by exceptions)
+	if (!vm->threw || strcmp(vm->threw->name, class)) {
+		vm->threw = findClass(vm, class);
+	}
+	const struct Class* const c = vm->threw;
 	Ref const thrown = newObject(vm, c ? c : vm->throwable);
 	if (!thrown) {
 		return NATIVE_THROW;

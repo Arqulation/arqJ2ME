@@ -573,6 +573,7 @@ struct Raster {
 	uint32_t fogColor, threshold;
 	float offsetFactor, offsetUnits;
 	int64_t drawn;              // dots, for the time they take
+	bool unseen;                // only they are counted: nobody's looking
 	struct Texture t[UNITS];
 };
 
@@ -787,6 +788,9 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 			continue;
 		}
 		r->drawn += to + 1 - from;
+		if (r->unseen) {
+			continue;
+		}
 		if (kind == KIND_PLAIN) {
 			if (simple) {
 				ROW(false, true, KIND_PLAIN);
@@ -923,7 +927,8 @@ NATIVE(renderDraw) {
 	}
 	struct Raster r = { .pixels = c.pixels, .depth = c.depth, .stride = c.stride, .x0 = c.x0, .y0 = c.y0, .x1 = c.x1, .y1 = c.y1, .blend = c.i[BLEND],
 		.write = c.i[WRITE], .fog = c.i[FOG], .opaque = c.i[OPAQUE], .fogColor = (uint32_t) c.i[FOG_COLOR], .offsetFactor = limited(c.f[OFFSET], -1e6f, 1e6f),
-		.offsetUnits = limited(c.f[OFFSET + 1], -1e8f, 1e8f) };
+		.offsetUnits = limited(c.f[OFFSET + 1], -1e8f, 1e8f),
+		.unseen = phoneOf(vm)->drawn && phoneOf(vm)->mute && !phoneOf(vm)->drawn->watched };
 	float const threshold = limited(c.f[THRESHOLD], 0, 1) * 255;
 	r.threshold = (uint32_t) threshold + ((float) (uint32_t) threshold < threshold);
 	// (A second texture with no first is the first)

@@ -15,7 +15,7 @@ save states. Each ran for three minutes with keys at random without a crash; few
 - **Text fields** take the number keys, as on a phone, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
 - **Screen and keys:** a game's files don't say which phone it was made for, so it's tried out for a moment when it's
-  loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and up to six, but
+  loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and ten or more for a few, but
   only the first time: what was found is kept in `arqJ2ME screens.txt` in the save folder. Settings under System and Input go over both.
 - **Kept files:** a few games keep files on the phone, as worlds they've built. Those are in `<game>.files` in the save folder,
   beside the usual save.

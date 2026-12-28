@@ -236,13 +236,15 @@ static bool unwind(struct Vm* vm) {
 		const struct Method* const m = vm->methods[f[FRAME_METHOD]];
 		int32_t const pc = f[FRAME_PC] - !here;
 		for (int i = 0; i < m->handlerCount; i++) {
-			const struct Handler* const h = &m->handlers[i];
+			struct Handler* const h = &m->handlers[i];
 			if (pc < h->start || pc >= h->end) {
 				continue;
 			}
 			if (h->type) {
-				const char* const name = m->owner->constants[m->owner->constants[h->type].a].v.s;
-				const struct Class* const c = findClass(vm, name);
+				if (!h->class) {
+					h->class = findClass(vm, m->owner->constants[m->owner->constants[h->type].a].v.s);
+				}
+				const struct Class* const c = h->class;
 				if (!c || c->broken || !isSubclass(type, c)) {
 					continue;
 				}

@@ -223,7 +223,13 @@ static void markReached(struct Vm* vm) {
 void collect(struct Vm* vm) {
 	struct VmState* const s = vm->s;
 	size_t const bytes = s->heapSize / 64;
-	memset(vm->mark, 0, bytes);
+	// (Nothing's between these two, so there's nothing to look at)
+	size_t below = ((size_t) s->heapTop / 64 + 8) & ~(size_t) 7, above = (size_t) s->heapLow / 64 & ~(size_t) 7;
+	if (below >= above) {
+		below = above = 0;
+	}
+	memset(vm->mark, 0, below);
+	memset(vm->mark + above, 0, bytes - above);
 	vm->markCount = 0;
 	markAll(vm, s->recent, s->recentAt < RECENT ? s->recentAt : RECENT);
 	markAll(vm, s->roots, VM_ROOTS);
@@ -250,6 +256,7 @@ void collect(struct Vm* vm) {
 	s->holes = 0;
 	for (size_t i = 0; i <= bytes; i += 8) {   // (eight bytes of marks at a time; the heap's size is a power of two)
 		uint64_t bits = 1;
+		i = i == below ? above : i;
 		if (i < bytes) {
 			memcpy(&bits, vm->mark + i, sizeof(bits));
 		}
@@ -282,7 +289,8 @@ void collect(struct Vm* vm) {
 			}
 		}
 	}
-	memcpy(vm->starts, vm->mark, bytes);
+	memcpy(vm->starts, vm->mark, below);
+	memcpy(vm->starts + above, vm->mark + above, bytes - above);
 	s->at = s->end = 0;
 	s->inUse = inUse;
 	s->collections++;

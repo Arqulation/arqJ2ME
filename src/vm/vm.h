@@ -62,7 +62,7 @@ struct Field {
 	uint32_t at;                // a static's slot in statics, or where it is in the object
 };
 
-struct Handler { uint16_t start, end, target, type; };
+struct Handler { uint16_t start, end, target, type; const struct Class* class; };
 
 // What a native method did
 enum NativeDone {
@@ -226,6 +226,7 @@ struct Vm {
 	void* user;
 	void* printUser;
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
+	const struct Class* threw;  // the exception the machine made last
 	int told;                   // how many exceptions the program has had printed
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
 	const struct NativeName* natives[12];
