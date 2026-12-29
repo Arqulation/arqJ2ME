@@ -124,7 +124,7 @@ void phoneClose(struct Phone* phone);
 // The screen the game was made for (size.c), by trying it for some seconds of its time; false when it doesn't show
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
 // Whose phones it was made for. FOUND_BY goes up when either would find something else for some game.
-enum { FOUND_BY = 16 };
+enum { FOUND_BY = 17 };
 enum KeyLayout phoneMaker(const struct PhoneConfig* config);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone

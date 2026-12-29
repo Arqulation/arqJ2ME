@@ -876,11 +876,13 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 
 // By the classes of its own a maker's phones had
 // lg: whether there's anything in them like the soft keys' code only LG's phones had
-static enum KeyLayout classMaker(const struct Package* package, bool* lg) {
+// others: whether they tell the soft keys' codes most phones had from each other, and there's nothing like Motorola's
+static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* others) {
 	static const struct { const char* name; enum KeyLayout layout; } makers[] = {
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
 	enum KeyLayout found = LAYOUT_COMMON;
+	bool told = false, motorola = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return found;
 	}
@@ -896,6 +898,19 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg) {
 			for (size_t at = 0; at + 3 <= size && !*lg; at++) {
 				*lg = !memcmp(d + at, pushed, 3);
 			}
+			bool six = false, seven = false, positive = false;
+			for (size_t at = 0; at + 2 <= size; at++) {
+				// (As a case in a switch, or pushed. Motorola's -21 and -22 can be turned positive first, but 21 and 22 can
+				// be anything in a class that doesn't read keys)
+				int const code = at + 4 <= size && d[at] == 0xFF && d[at + 1] == 0xFF && d[at + 2] == 0xFF ? (int8_t) d[at + 3] :
+					d[at] == 0x10 ? (int8_t) d[at + 1] : 0;
+				six |= code == -6;
+				seven |= code == -7;
+				motorola |= code == -21 || code == -22;
+				positive |= code == 21 || code == 22;
+			}
+			told |= six && seven;
+			motorola |= six && seven && positive;
 			for (int m = 0; m < 2; m++) {
 				size_t const length = strlen(makers[m].name);
 				for (size_t at = 0; at + length <= size && found == LAYOUT_COMMON; at++) {
@@ -906,6 +921,7 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg) {
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	*others = told && !motorola;
 	return found;
 }
 
@@ -928,9 +944,9 @@ static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum
 // Whose key codes a game was made for, by the classes it uses or else by which soft keys do something: it's tried on
 // the screen in config, and now and then each maker's are pressed to see
 enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
-	bool lg = false;
-	enum KeyLayout found = classMaker(config->package, &lg);
-	if (found != LAYOUT_COMMON) {
+	bool lg = false, others = false;
+	enum KeyLayout found = classMaker(config->package, &lg, &others);
+	if (found != LAYOUT_COMMON || (others && !lg)) {
 		return found;
 	}
 	struct PhoneConfig trial = *config;
