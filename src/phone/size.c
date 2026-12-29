@@ -797,6 +797,50 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	return best >= 0 || turned;
 }
 
+// Many games keep their pictures in files of their own, one after the other. The widest PNG there that's as wide as one
+// of the phones is just as wide as the game's own screen in nine of ten for 176 and 208, and in five of six for 128 and
+// 240 (counted in 212 games whose size is known otherwise). Of other widths it's no better than a guess, and nor is it
+// in a game that has such a picture in a file for itself, as that has been looked at and didn't tell
+static void packedIn(const struct Package* package, int* width, int* height) {
+	static const struct { int width, least, most; } phones[] = { { 96, 65, 65 }, { 101, 80, 80 }, { 120, 130, 160 }, { 128, 116, 160 }, { 130, 130, 130 }, { 132, 176, 176 },
+		{ 176, 144, 220 }, { 208, 208, 208 }, { 240, 240, 432 }, { 320, 240, 240 }, { 360, 640, 640 }, { 480, 800, 800 } };
+	mz_zip_archive zip = { 0 };
+	int wide = 0, high = 0;
+	bool alone = false;
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && !alone; i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size < 33 || about.m_uncomp_size > 1 << 20) {
+			continue;
+		}
+		size_t const size = (size_t) about.m_uncomp_size;
+		uint8_t* const d = malloc(size);
+		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, size, 0)) {
+			for (const uint8_t* at = d; (at = memchr(at, 0x89, (size_t) (d + size - at))) && d + size - at >= 33; at++) {
+				int w, h;
+				if (memcmp(at, "\x89PNG", 4) || !measure(at, (size_t) (d + size - at), &w, &h)) {
+					continue;
+				}
+				for (size_t k = 0; k < sizeof(phones) / sizeof(*phones); k++) {
+					if (w == phones[k].width && h * 3 >= phones[k].least && h <= phones[k].most) {
+						alone |= at == d;
+						high = w > wide || (w == wide && h > high) ? h : high;
+						wide = w > wide ? w : wide;
+					}
+				}
+			}
+		}
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	if (!alone && (wide == 128 || wide == 176 || wide == 208 || wide == 240)) {
+		*width = wide;
+		*height = wide == 128 ? (high >= 116 && high <= 128 ? 128 : 160) : wide == 176 ? (high > 208 ? 220 : 208) : wide == 208 ? 208 : high > 320 ? 400 : 320;
+	}
+}
+
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	bool turned = false, upright = false;
 	if (stated(config->package, width, height, &turned, &upright)) {
@@ -814,6 +858,18 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (!known && !told && packageAttribute(config->package, "MicroEdition-Profile", profile, sizeof(profile)) && strstr(profile, "MIDP-1") && !strstr(profile, "MIDP-2")) {
 		*width = 176;
 		*height = 208;
+	}
+	if (!known && !told) {
+		w = *width;
+		h = *height;
+		packedIn(config->package, width, height);
+		// (Not when all it has there is something to read, as "this screen isn't supported", and it goes on otherwise)
+		enum Words words;
+		int colors, painted;
+		if ((*width != w || *height != h) && stands(config, *width, *height, &words, &colors, &painted) && words >= WORDS && !still(config, w, h)) {
+			*width = w;
+			*height = h;
+		}
 	}
 	return known || told;
 }
