@@ -2,14 +2,14 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
-// JPEG pictures, the baseline kind (ITU-T T.81): sequential, 8 bits, Huffman codes. All in whole numbers, so every
-// machine makes the same dots. A file cut short shows as far as it goes.
+// JPEG pictures (ITU-T T.81): sequential and progressive, 8 bits, Huffman codes. All in whole numbers, so every machine
+// makes the same dots. A file cut short shows as far as it goes.
 
 #include "phone/phone.h"
 
 #include <stdlib.h>
 
-enum { MOST_SIDE = 4096, MOST_DOTS = 1 << 24 };
+enum { MOST_SIDE = 4096, MOST_DOTS = 1 << 24, MOST_SCANS = 100 };
 
 struct Codes {
 	uint8_t values[256];
@@ -22,6 +22,7 @@ struct Part {
 	int quant, dc, ac, before;
 	uint32_t stride, rows;
 	uint8_t* dots;
+	int16_t* waves;                     // the blocks' 64 numbers each, kept when they come in several scans
 };
 
 struct Jpeg {
@@ -33,6 +34,11 @@ struct Jpeg {
 	struct Codes codes[2][4];
 	struct Part parts[3];
 	int count, width, height, across, down, restart;
+	struct Part* in[3];                 // the parts this scan has
+	int inCount, scans;
+	bool progressive;
+	int first, last, high, low;         // which of the 64 the scan has, and which bits of them
+	int32_t empty;                      // how many more blocks have nothing in this scan
 };
 
 static const uint8_t zigzag[64] = {
@@ -87,24 +93,9 @@ static const int16_t waves[8][8] = {
 
 static uint8_t within(int32_t v) { return (uint8_t) (v < 0 ? 0 : v > 255 ? 255 : v); }
 
-static void block(struct Jpeg* j, struct Part* p, uint8_t* to) {
-	int32_t in[64] = { 0 }, half[64];
-	const uint16_t* const quant = j->quant[p->quant];
-	p->before += value(j, code(j, &j->codes[0][p->dc]) & 15);
-	p->before = p->before < -32768 ? -32768 : p->before > 32767 ? 32767 : p->before;
-	in[0] = p->before * quant[0];
-	int rows = 1;
-	for (int i = 1; i < 64 && !j->over; i++) {
-		int const c = code(j, &j->codes[1][p->ac]), size = c & 15;
-		i += c >> 4;
-		if (!size && c != 0xF0) {
-			break;
-		}
-		if (size && i < 64) {
-			in[zigzag[i]] = value(j, size) * quant[i];
-			rows = zigzag[i] / 8 >= rows ? zigzag[i] / 8 + 1 : rows;
-		}
-	}
+// The 64 numbers' waves as dots; the rows from "rows" on are all 0
+static void dots(const struct Part* p, int32_t* in, int rows, uint8_t* to) {
+	int32_t half[64];
 	for (int i = 0; i < 64; i++) {
 		in[i] = in[i] < -32768 ? -32768 : in[i] > 32767 ? 32767 : in[i];
 	}
@@ -128,10 +119,129 @@ static void block(struct Jpeg* j, struct Part* p, uint8_t* to) {
 	}
 }
 
+static int32_t steady(struct Jpeg* j, struct Part* p) {
+	p->before += value(j, code(j, &j->codes[0][p->dc]) & 15);
+	return p->before = p->before < -32768 ? -32768 : p->before > 32767 ? 32767 : p->before;
+}
+
+static void block(struct Jpeg* j, struct Part* p, uint8_t* to) {
+	int32_t in[64] = { 0 };
+	const uint16_t* const quant = j->quant[p->quant];
+	in[0] = steady(j, p) * quant[0];
+	int rows = 1;
+	for (int i = 1; i < 64 && !j->over; i++) {
+		int const c = code(j, &j->codes[1][p->ac]), size = c & 15;
+		i += c >> 4;
+		if (!size && c != 0xF0) {
+			break;
+		}
+		if (size && i < 64) {
+			in[zigzag[i]] = value(j, size) * quant[i];
+			rows = zigzag[i] / 8 >= rows ? zigzag[i] / 8 + 1 : rows;
+		}
+	}
+	dots(p, in, rows, to);
+}
+
+static void refine(struct Jpeg* j, int16_t* v) {
+	if (bit(j) && !(*v & 1 << j->low)) {
+		*v = (int16_t) (*v + (*v < 0 ? -(1 << j->low) : 1 << j->low));
+	}
+}
+
+// A block's part of a scan, when the blocks come in several: all of it, or some of the 64 numbers, or one more bit of them
+static void keep(struct Jpeg* j, struct Part* p, int16_t* v) {
+	if (!j->first) {
+		if (j->high) {
+			*v = (int16_t) (*v | bit(j) << j->low);
+		} else {
+			int32_t const d = steady(j, p) * (1 << j->low);
+			*v = (int16_t) (d < -32768 ? -32768 : d > 32767 ? 32767 : d);
+		}
+	}
+	int i = j->first ? j->first : 1;
+	if (!j->empty) {
+		for (; i <= j->last && !j->over; i++) {
+			int const c = code(j, &j->codes[1][p->ac]), size = c & 15;
+			int skip = c >> 4;
+			if (!size && skip < 15) {
+				j->empty = 1 << skip;
+				for (int k = skip; k--;) {
+					j->empty += bit(j) << k;
+				}
+				break;
+			}
+			if (!j->high) {
+				i += skip;
+				if (size && i <= j->last) {
+					int32_t const d = value(j, size) * (1 << j->low);
+					v[zigzag[i]] = (int16_t) (d < -32768 ? -32768 : d > 32767 ? 32767 : d);
+				}
+				continue;
+			}
+			int const fresh = !size ? 0 : bit(j) ? 1 << j->low : -(1 << j->low);
+			for (; i <= j->last; i++) {
+				int16_t* const at = &v[zigzag[i]];
+				if (*at) {
+					refine(j, at);
+				} else if (!skip--) {
+					*at = (int16_t) fresh;
+					break;
+				}
+			}
+		}
+	}
+	if (j->empty) {
+		for (; j->high && i <= j->last; i++) {
+			if (v[zigzag[i]]) {
+				refine(j, &v[zigzag[i]]);
+			}
+		}
+		j->empty--;
+	}
+}
+
+// Everything kept, as dots
+static void show(struct Jpeg* j) {
+	for (int i = 0; i < j->count; i++) {
+		const struct Part* const p = &j->parts[i];
+		const int16_t* v = p->waves;
+		for (uint32_t y = 0; y < p->rows; y += 8) {
+			for (uint32_t x = 0; x < p->stride; x += 8, v += 64) {
+				int32_t in[64] = { 0 };
+				int rows = 1;
+				for (int k = 0; k < 64; k++) {
+					int const to = zigzag[k];
+					in[to] = v[to] * j->quant[p->quant][k];
+					rows = v[to] && to / 8 >= rows ? to / 8 + 1 : rows;
+				}
+				dots(p, in, rows, p->dots + y * p->stride + x);
+			}
+		}
+	}
+}
+
 static void scan(struct Jpeg* j) {
-	int left = j->restart;
-	for (int y = 0; y < j->down; y++) {
-		for (int x = 0; x < j->across; x++) {
+	int left = j->restart, across = j->across, down = j->down;
+	bool const alone = j->inCount == 1 && j->count > 1;
+	if (alone) {
+		// A part on its own has just the blocks its picture needs
+		uint32_t const wide = (uint32_t) j->across * 8, high = (uint32_t) j->down * 8;
+		uint32_t w = 0, h = 0;
+		for (int i = 0; i < j->count; i++) {
+			w = j->parts[i].stride > w ? j->parts[i].stride : w;
+			h = j->parts[i].rows > h ? j->parts[i].rows : h;
+		}
+		uint32_t const most = w / wide, tall = h / high;
+		across = (int) ((((uint32_t) (j->width * j->in[0]->across) + most - 1) / most + 7) / 8);
+		down = (int) ((((uint32_t) (j->height * j->in[0]->down) + tall - 1) / tall + 7) / 8);
+	}
+	j->have = 0;
+	j->over = false;
+	j->empty = 0;
+	j->parts[0].before = j->parts[1].before = j->parts[2].before = 0;
+	for (int y = 0; y < down; y++) {
+		for (int x = 0; x < across; x++) {
 			if (j->restart && !left--) {
 				// To the marker, and past it
 				j->have = 0;
@@ -140,13 +250,19 @@ static void scan(struct Jpeg* j) {
 				}
 				j->at += j->at + 1 < j->end ? 2 : 0;
 				j->over = false;
+				j->empty = 0;
 				j->parts[0].before = j->parts[1].before = j->parts[2].before = 0;
 				left = j->restart - 1;
 			}
-			for (int i = 0; i < j->count; i++) {
-				struct Part* const p = &j->parts[i];
-				for (int k = 0; k < p->across * p->down && !j->over; k++) {
-					block(j, p, p->dots + (uint32_t) (y * p->down + k / p->across) * 8 * p->stride + (uint32_t) (x * p->across + k % p->across) * 8);
+			for (int i = 0; i < j->inCount; i++) {
+				struct Part* const p = j->in[i];
+				for (int k = 0; k < (alone ? 1 : p->across * p->down) && !j->over; k++) {
+					uint32_t const bx = (uint32_t) (alone ? x : x * p->across + k % p->across), by = (uint32_t) (alone ? y : y * p->down + k / p->across);
+					if (p->waves) {
+						keep(j, p, p->waves + (by * (p->stride / 8) + bx) * 64);
+					} else {
+						block(j, p, p->dots + by * 8 * p->stride + bx * 8);
+					}
 				}
 			}
 			if (j->over && !j->restart) {
@@ -220,15 +336,48 @@ static bool frame(struct Jpeg* j, const uint8_t* d, size_t size) {
 }
 
 static bool start(struct Jpeg* j, const uint8_t* d, size_t size) {
-	if (!j->count || size < 1 || d[0] != j->count || size < 1 + 2u * d[0]) {
-		return false;       // (one scan with every part in it: what phones' files have)
+	int const count = size ? d[0] : 0;
+	if (!j->count || count < 1 || count > j->count || size < 1 + 2u * (unsigned) count || j->scans++ >= MOST_SCANS) {
+		return false;
 	}
-	for (int i = 0; i < j->count; i++) {
-		struct Part* const p = &j->parts[i];
+	j->first = j->high = j->low = 0;
+	j->last = 63;
+	if (j->progressive) {
+		if (size < 4 + 2u * (unsigned) count) {
+			return false;
+		}
+		const uint8_t* const e = d + 1 + 2 * count;
+		j->first = e[0];
+		j->last = e[1];
+		j->high = e[2] >> 4;
+		j->low = e[2] & 15;
+		if (j->first > j->last || j->last > 63 || j->low > 13 || (j->first ? count > 1 : j->last)) {
+			return false;
+		}
+	}
+	j->inCount = count;
+	for (int i = 0; i < count; i++) {
+		struct Part* p = NULL;
+		for (int k = 0; k < j->count && !p; k++) {
+			p = j->parts[k].id == d[1 + 2 * i] ? &j->parts[k] : NULL;
+		}
+		if (!p) {
+			return false;
+		}
 		p->dc = d[2 + 2 * i] >> 4 & 3;
 		p->ac = d[2 + 2 * i] & 3;
-		if (d[1 + 2 * i] != p->id || !j->codes[0][p->dc].there || !j->codes[1][p->ac].there) {
+		if ((!j->first && !j->high && !j->codes[0][p->dc].there) || (j->last && !j->codes[1][p->ac].there)) {
 			return false;
+		}
+		j->in[i] = p;
+	}
+	if (j->scans == 1 && (j->progressive || count < j->count)) {
+		for (int i = 0; i < j->count; i++) {
+			struct Part* const p = &j->parts[i];
+			p->waves = calloc((size_t) p->stride * p->rows, sizeof(*p->waves));
+			if (!p->waves) {
+				return false;
+			}
 		}
 	}
 	return true;
@@ -266,8 +415,8 @@ uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height) {
 	struct Jpeg* const j = calloc(1, sizeof(*j));
 	uint32_t* out = NULL;
 	bool good = j;
-	for (size_t at = 2; good && !out && at + 4 <= size;) {
-		if (data[at] != 0xFF || data[at + 1] == 0xFF || data[at + 1] == 0) {
+	for (size_t at = 2; good && !out && at + 4 <= size && !(data[at] == 0xFF && data[at + 1] == 0xD9);) {
+		if (data[at] != 0xFF || data[at + 1] == 0xFF || data[at + 1] == 0 || (data[at + 1] >= 0xD0 && data[at + 1] <= 0xD7)) {
 			at++;
 			continue;
 		}
@@ -276,8 +425,9 @@ uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height) {
 		const uint8_t* const d = data + at + 4;
 		at += 4 + length;
 		switch (kind) {
-		case 0xC0: case 0xC1:
+		case 0xC0: case 0xC1: case 0xC2:
 			good = frame(j, d, length);
+			j->progressive = kind == 0xC2;
 			break;
 		case 0xC4:
 			good = tables(j, d, length);
@@ -299,26 +449,40 @@ uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height) {
 			break;
 		case 0xDA:
 			good = start(j, d, length);
-			if (good) {
+			if (good || (j->scans > 1 && j->parts[0].waves)) {
+				if (!good) {
+					// What came before it still shows
+					at = size;
+					good = true;
+					break;
+				}
 				j->at = data + at;
 				j->end = data + size;
 				scan(j);
-				out = colors(j);
-				good = out;
+				if (!j->parts[0].waves) {
+					out = colors(j);
+					good = out;
+				}
+				at = (size_t) (j->at - data);
 			}
 			break;
-		case 0xC2: case 0xC3: case 0xC5: case 0xC6: case 0xC7: case 0xC9: case 0xCA: case 0xCB: case 0xCD: case 0xCE: case 0xCF: case 0xD9:
+		case 0xC3: case 0xC5: case 0xC6: case 0xC7: case 0xC9: case 0xCA: case 0xCB: case 0xCD: case 0xCE: case 0xCF:
 			good = false;
 			break;
 		default:
 			break;
 		}
 	}
+	if (good && !out && j->scans && j->parts[0].waves) {
+		show(j);
+		out = colors(j);
+	}
 	if (j) {
 		*width = j->width;
 		*height = j->height;
 		for (int i = 0; i < 3; i++) {
 			free(j->parts[i].dots);
+			free(j->parts[i].waves);
 		}
 	}
 	free(j);
