@@ -80,8 +80,8 @@ public class Sound {
             throw new NullPointerException();
         }
         sound = type != FORMAT_TONE && type != FORMAT_WAV ? null : arq.Sound.read(data, arq.Sound.ANY, new Teller(0));
-        // (games make tones of nothing, to have a Sound before they have one to play)
-        if (sound == null && type != FORMAT_TONE) {
+        // (games make sounds of nothing, to have a Sound before they have one to play)
+        if (type != FORMAT_TONE && type != FORMAT_WAV) {
             throw new IllegalArgumentException();
         }
         setGain(gain);

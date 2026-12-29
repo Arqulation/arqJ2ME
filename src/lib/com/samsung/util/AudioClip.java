@@ -43,7 +43,7 @@ public class AudioClip {
     }
 
     public void play(int loop, int volume) {
-        if (loop < 0 || volume < 0) {
+        if (volume < 0) {
             throw new IllegalArgumentException();
         }
         synchronized (AudioClip.class) {
@@ -54,7 +54,7 @@ public class AudioClip {
             sound.stop();
             sound.seek(0);
             sound.setVolume(volume > 5 ? 100 : volume * 20);   // (5 is the loudest, and games give 255)
-            sound.start(loop == 0 ? 1 : loop);
+            sound.start(loop == 0 ? 1 : loop < 0 ? -1 : loop);   // (a game gives -1 for music)
         }
     }
 

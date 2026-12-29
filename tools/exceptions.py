@@ -28,6 +28,7 @@ java.lang NegativeArraySizeException RuntimeException 1
 java.lang NullPointerException RuntimeException 1
 java.lang NumberFormatException IllegalArgumentException 1
 java.lang SecurityException RuntimeException 1
+java.lang UnsupportedOperationException RuntimeException 1
 java.lang LinkageError Error 1
 java.lang NoClassDefFoundError LinkageError 1
 java.lang VerifyError LinkageError 1
