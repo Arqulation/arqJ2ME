@@ -372,7 +372,8 @@ static int colorsOf(const uint32_t* dots, size_t count) {
 // Whether the game does nothing but show one thing on this screen, whatever's pressed: "turn your phone", say.
 // words: whether that's no more than words, with no picture a quarter as high as the screen, or none at all
 // colors: how many it has there, up to MOST_COLORS
-static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors) {
+// painted: how much of it isn't the corner's color, in hundredths
+static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors, int* painted) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -410,6 +411,11 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 	same = same && !gone;
 	*words = gone || (same && plain) ? NOTHING : !same || !small ? NO_WORDS : drawn->pictures[0].count ? WORDS : BARE_WORDS;
 	*colors = same ? colorsOf(first, pixels) : 0;
+	size_t other = 0;
+	for (size_t i = 0; same && i < pixels; i++) {
+		other += first[i] != first[0];
+	}
+	*painted = (int) (other * 100 / pixels);
 	if (phone) {
 		phone->drawn = NULL;
 	}
@@ -421,8 +427,8 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 
 static bool still(const struct PhoneConfig* config, int width, int height) {
 	enum Words words;
-	int colors;
-	return stands(config, width, height, &words, &colors);
+	int colors, painted;
+	return stands(config, width, height, &words, &colors, &painted);
 }
 
 // Whether a game leaves this screen all one colour: some wait for the screen to be as high as it's on their phone
@@ -713,6 +719,18 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 			break;
 		}
 	}
+	// (Or has no more than a line of words to show on the wide one, and a screen full on the upright one)
+	for (int k = 0; best >= 0 && !turned && sizes[best].width > sizes[best].height && k < SIZES; k++) {
+		if (sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width) {
+			enum Words words;
+			int colors, here, there;
+			if (stands(config, sizes[best].width, sizes[best].height, &words, &colors, &here) && words >= WORDS && here <= 15 &&
+					(!stands(config, sizes[k].width, sizes[k].height, &words, &colors, &there) ? words == NO_WORDS : there >= 25 && there > 2 * here)) {
+				best = k;
+			}
+			break;
+		}
+	}
 	if (best >= 0) {
 		*width = sizes[best].width;
 		*height = sizes[best].height;
@@ -734,8 +752,8 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	int const w = best >= 0 || turned ? *width : 240, h = best >= 0 || turned ? *height : 320;
 	bool const idle = !moved && !turned, few = highest * 4 < h;
 	enum Words words = NO_WORDS, there = NOTHING;
-	int colors = 0, more = 0;
-	bool const stood = (idle || few) && stands(config, w, h, &words, &colors);
+	int colors = 0, more = 0, painted;
+	bool const stood = (idle || few) && stands(config, w, h, &words, &colors, &painted);
 	if (idle && stood && !upright && !still(config, h, w)) {
 		*width = best >= 0 ? h : 640;
 		*height = best >= 0 ? w : 360;
@@ -753,13 +771,13 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// say so on any that isn't just as wide as theirs
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
 	if (stood && (best < 0 || w != h) && (few ? words >= WORDS : words != NOTHING)) {
-		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { h, w } };
+		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { h, w } };
 		for (size_t i = best < 0; i < (few ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
-			bool const common = i > 2 && i < 7;
+			bool const common = i > 2 && i < 8;
 			if (upright && tries[i][0] > tries[i][1]) {
 				continue;
 			}
-			if ((tries[i][0] != w || tries[i][1] != h) && (!common || words == BARE_WORDS) && (stands(config, tries[i][0], tries[i][1], &there, &more), there == NO_WORDS) &&
+			if ((tries[i][0] != w || tries[i][1] != h) && (!common || words == BARE_WORDS) && (stands(config, tries[i][0], tries[i][1], &there, &more, &painted), there == NO_WORDS) &&
 					(few || (more > 64 && more > 4 * colors))) {
 				*width = tries[i][0];
 				*height = tries[i][1];
