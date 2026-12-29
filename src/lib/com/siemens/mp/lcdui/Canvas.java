@@ -8,4 +8,7 @@ public abstract class Canvas extends javax.microedition.lcdui.Canvas {
     protected Canvas() {
         setFullScreenMode(true);
     }
+
+    public void setCenterKeyIcon(char icon) {
+    }
 }

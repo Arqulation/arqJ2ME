@@ -9,6 +9,10 @@ public class Command extends javax.microedition.lcdui.Command {
         super(shortLabel, longLabel, type, priority);
     }
 
+    public Command(String label, int type, int priority) {
+        super(label, type, priority);
+    }
+
     public Command(String label, int type, int priority, char icon) {
         super(label, type, priority);
     }

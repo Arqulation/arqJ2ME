@@ -12,6 +12,7 @@ public abstract class Displayable {
     final Vector commands = new Vector();
     CommandListener listener;
     private int lastWidth = -1;
+    private boolean settling;
     private int lastHeight = -1;
 
     // The menu of commands, when it's open
@@ -61,14 +62,33 @@ public abstract class Displayable {
     }
 
     // Tells it its size when that isn't what it was last told
+    // (A game that takes its commands away and adds them again when told of a size changes the size by that. It's told
+    // once at a time, and of where it ended up)
     void settle() {
         int w = wide();
         int h = high();
         if (w != lastWidth || h != lastHeight) {
-            lastWidth = w;
-            lastHeight = h;
-            sizeChanged(w, h);
+            if (settling) {
+                return;
+            }
+            settling = true;
+            try {
+                resized(w, h);
+                w = wide();
+                h = high();
+                if (w != lastWidth || h != lastHeight) {
+                    resized(w, h);
+                }
+            } finally {
+                settling = false;
+            }
         }
+    }
+
+    private void resized(int w, int h) {
+        lastWidth = w;
+        lastHeight = h;
+        sizeChanged(w, h);
     }
 
     void changed() {

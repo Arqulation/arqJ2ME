@@ -6,7 +6,7 @@ package com.siemens.mp.io;
 import java.io.IOException;
 
 public class Connection {
-    private ConnectionListener listener;
+    private static ConnectionListener listener;
 
     public Connection(String connectTo) {
     }
@@ -15,11 +15,12 @@ public class Connection {
         throw new IOException();
     }
 
-    public void setListener(ConnectionListener listener) {
-        this.listener = listener;
+    // (Both without an object, going by a game that calls the first so)
+    public static void setListener(ConnectionListener listener) {
+        Connection.listener = listener;
     }
 
-    public ConnectionListener getListener() {
+    public static ConnectionListener getListener() {
         return listener;
     }
 }
