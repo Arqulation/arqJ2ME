@@ -41,6 +41,22 @@ public class Texts {
         System.out.println(new String(utf, "UTF-8").equals("a\u00e9\u20ac\u0000z") + " " + new String(new byte[] { 65, 66, 67, 68 }, 1, 2));
         System.out.println(new String("\ud83d\ude00!".getBytes("UTF-8"), "UTF-8").equals("\ud83d\ude00!") + " " + "\ud83d\ude00".getBytes("UTF-8").length);
         System.out.println(new String("\u1234x".getBytes("UTF-16BE"), "UTF-16BE").equals("\u1234x"));
+        String[] tables = { "windows-1251", "KOI8-R", "ISO-8859-5", "windows-1250", "ISO-8859-2", "windows-1252", "ISO-8859-15", "GBK", "Big5" };
+        String words = "Az \u041f\u0440\u0438\u0432\u0435\u0442 \u4f60\u597d\u4e2d \u0159\u00e9\u20ac";
+        for (int i = 0; i < tables.length; i++) {
+            byte[] some = (tables[i].equals("Big5") ? "Az \u4f60\u597d\u4e2d" : words).getBytes(tables[i]);
+            System.out.print(tables[i] + " " + some.length);
+            for (int k = 0; k < some.length; k++) {
+                System.out.print(" " + (some[k] & 255));
+            }
+            String back = new String(some, tables[i]);
+            StringBuffer read = new StringBuffer();
+            InputStreamReader r = new InputStreamReader(new ByteArrayInputStream(some), tables[i]);
+            for (int c = r.read(); c >= 0; c = r.read()) {
+                read.append((char) c);
+            }
+            System.out.println(" " + back.length() + " " + back.hashCode() + " " + back.equals(read.toString()));
+        }
         try {
             "x".getBytes("NO-SUCH");
         } catch (UnsupportedEncodingException e) {

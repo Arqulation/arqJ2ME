@@ -14,6 +14,32 @@ public final class Encoding {
     public static final int UTF16_LITTLE = 4;
     public static final int ASCII = 5;
 
+    private static final int TABLES = 16;    // from here on, those whose letters are in a table: first the ones of a byte
+    private static final int DOUBLES = TABLES + 12;     // and then of two
+    private static final String[] NAMES = {
+        "CP1251", "KOI8-R", "ISO-8859-5", "CP1250", "ISO-8859-2", "CP1252", "ISO-8859-15", "CP1253", "ISO-8859-7", "CP1254", "ISO-8859-9", "CP866", "GBK", "BIG5"
+    };
+
+    // A table's letter for a byte, or for two: the first one times 256 and the second. 0 for none
+    private static native int letter(int table, int code);
+
+    // And the other way
+    private static native int code(int table, int letter);
+
+    // Whether a byte begins a letter of two
+    public static boolean isFirst(int b, int encoding) {
+        return encoding >= DOUBLES && b > 0x80 && b < 0xff;
+    }
+
+    public static char letterOf(int code, int encoding) {
+        int c = code < 0x80 ? code : letter(encoding - TABLES, code);
+        return code >= 0x80 && c == 0 ? '\ufffd' : (char) c;
+    }
+
+    public static boolean hasTable(int encoding) {
+        return encoding >= TABLES;
+    }
+
     private Encoding() {
     }
 
@@ -37,11 +63,25 @@ public final class Encoding {
         if (n.equals("UTF-16LE")) {
             return UTF16_LITTLE;
         }
+        if (n.startsWith("WINDOWS-")) {
+            n = "CP" + n.substring(8);
+        } else if (n.startsWith("CP-") || n.startsWith("CP")) {
+            n = "CP" + n.substring(n.startsWith("CP-") ? 3 : 2);
+        } else if (n.startsWith("ISO8859-")) {
+            n = "ISO-" + n.substring(3);
+        } else if (n.equals("GB2312") || n.equals("GB18030") || n.equals("EUC-CN")) {
+            n = "GBK";      // (which has all of the first, and most of the second)
+        }
+        for (int i = 0; i < NAMES.length; i++) {
+            if (n.equals(NAMES[i]) || n.equals("CP936") && NAMES[i].equals("GBK") || n.equals("CP950") && NAMES[i].equals("BIG5")) {
+                return TABLES + i;
+            }
+        }
         throw new UnsupportedEncodingException(name);
     }
 
     public static char[] decode(byte[] bytes, int from, int count, int encoding) {
-        char[] chars = new char[encoding < UTF16 || encoding == ASCII ? count : count / 2];
+        char[] chars = new char[encoding < UTF16 || encoding >= ASCII ? count : count / 2];
         int n = 0;
         int end = from + count;
         if (encoding == LATIN || encoding == ASCII) {
@@ -50,7 +90,18 @@ public final class Encoding {
             }
             return chars;
         }
-        if (encoding == UTF8) {
+        if (encoding >= TABLES) {
+            for (int i = from; i < end; i++) {
+                int b = bytes[i] & 0xff;
+                if (isFirst(b, encoding) && i + 1 < end) {
+                    char c = letterOf(b << 8 | bytes[i + 1] & 0xff, encoding);
+                    i += c == '\ufffd' && bytes[i + 1] >= 0 ? 0 : 1;    // (a letter of one byte after it stays)
+                    chars[n++] = c;
+                } else {
+                    chars[n++] = letterOf(b, encoding);
+                }
+            }
+        } else if (encoding == UTF8) {
             for (int i = from; i < end;) {
                 int b = bytes[i++] & 0xff;
                 int more = b < 0x80 ? 0 : b >= 0xc2 && b < 0xe0 ? 1 : b >= 0xe0 && b < 0xf0 ? 2 : b >= 0xf0 && b < 0xf5 ? 3 : -1;
@@ -100,6 +151,25 @@ public final class Encoding {
             for (int i = 0; i < count; i++) {
                 char c = chars[from + i];
                 bytes[i] = (byte) (c <= most ? c : '?');
+            }
+            return bytes;
+        }
+        if (encoding >= TABLES) {
+            byte[] bytes = new byte[encoding >= DOUBLES ? count * 2 : count];
+            int n = 0;
+            for (int i = from; i < end; i++) {
+                int c = chars[i];
+                int code = c < 0x80 ? c : code(encoding - TABLES, c);
+                code = code == 0 && c != 0 ? '?' : code;
+                if (code > 0xff) {
+                    bytes[n++] = (byte) (code >> 8);
+                }
+                bytes[n++] = (byte) code;
+            }
+            if (n < bytes.length) {
+                byte[] right = new byte[n];
+                System.arraycopy(bytes, 0, right, 0, n);
+                bytes = right;
             }
             return bytes;
         }

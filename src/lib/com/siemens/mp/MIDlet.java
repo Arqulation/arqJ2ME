@@ -24,6 +24,11 @@ public class MIDlet {
         return false;
     }
 
+    // (Not in Siemens' documents: what another program started it with)
+    public static String[] getCommandLine() {
+        return new String[0];
+    }
+
     public static String[] getSupportedProtocols() {
         return new String[0];
     }

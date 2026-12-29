@@ -314,6 +314,41 @@ NATIVE(stringCompare) {
 	args[0] = i < m && i < n ? a[i] - b[i] : (int32_t) (m - n);
 	return NATIVE_OK;
 }
+// The letters of encodings that need a table: "which" counts the one-byte ones first
+#include "vm/codepages.inc"
+enum { SINGLES = sizeof(singles) / sizeof(*singles), DOUBLES = sizeof(doubles) / sizeof(*doubles) };
+
+NATIVE(encodingLetter) {
+	int32_t const which = args[0], code = args[1];
+	int32_t c = 0;
+	if (which >= 0 && which < SINGLES) {
+		c = code >= 128 && code < 256 ? singles[which][code - 128] : 0;
+	} else if (which >= SINGLES && which < SINGLES + DOUBLES) {
+		int const a = code >> 8, b = code & 255;
+		c = a >= 0x81 && a < 0xFF && b >= 0x40 && b < 0xFF ? doubles[which - SINGLES][(a - 0x81) * 191 + b - 0x40] : 0;
+	}
+	args[0] = c;
+	return NATIVE_OK;
+}
+
+// The other way: a letter's byte or bytes, 0 for one it hasn't
+NATIVE(encodingCode) {
+	int32_t const which = args[0], c = args[1];
+	int32_t code = 0;
+	if (c && which >= 0 && which < SINGLES) {
+		for (int i = 0; i < 128 && !code; i++) {
+			code = singles[which][i] == c ? 128 + i : 0;
+		}
+	} else if (c && which >= SINGLES && which < SINGLES + DOUBLES) {
+		for (int i = 0; i < 126 * 191 && !code; i++) {
+			code = doubles[which - SINGLES][i] == c ? (0x81 + i / 191) << 8 | (0x40 + i % 191) : 0;
+		}
+		vm->s->left -= 2000;
+	}
+	args[0] = code;
+	return NATIVE_OK;
+}
+
 NATIVE(stringIndexOf) {
 	uint32_t length;
 	const uint16_t* const chars = stringChars(vm, REF(0), &length);
@@ -522,6 +557,8 @@ NATIVE(resourceRead) {   // (which, from, into, offset, count)
 
 const struct NativeName ioNatives[] = {
 	{ "arq/Console.write([BII)V", consoleWrite },
+	{ "arq/Encoding.letter(II)I", encodingLetter },
+	{ "arq/Encoding.code(II)I", encodingCode },
 	{ "arq/Resource.find(Ljava/lang/String;)I", resourceFind },
 	{ "arq/Resource.size(I)I", resourceSize },
 	{ "arq/Resource.copy(II[BII)V", resourceRead },

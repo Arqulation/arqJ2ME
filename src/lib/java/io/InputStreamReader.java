@@ -43,6 +43,14 @@ public class InputStreamReader extends Reader {
         if (encoding == Encoding.LATIN || encoding == Encoding.ASCII) {
             return in.read();
         }
+        if (Encoding.hasTable(encoding)) {
+            int a = in.read();
+            if (a >= 0 && Encoding.isFirst(a, encoding)) {
+                int b = in.read();
+                return b < 0 ? 0xfffd : Encoding.letterOf(a << 8 | b, encoding);
+            }
+            return a < 0 ? a : Encoding.letterOf(a, encoding);
+        }
         if (encoding != Encoding.UTF8) {
             int c = pair();
             if (!begun && encoding == Encoding.UTF16 && (c == 0xfeff || c == 0xfffe)) {
