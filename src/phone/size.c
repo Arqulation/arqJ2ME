@@ -837,7 +837,7 @@ static void packedIn(const struct Package* package, int* width, int* height) {
 	mz_zip_reader_end(&zip);
 	if (!alone && (wide == 128 || wide == 176 || wide == 208 || wide == 240)) {
 		*width = wide;
-		*height = wide == 128 ? (high >= 116 && high <= 128 ? 128 : 160) : wide == 176 ? (high > 208 ? 220 : 208) : wide == 208 ? 208 : high > 320 ? 400 : 320;
+		*height = wide == 128 ? (high >= 116 && high <= 128 ? 128 : 160) : wide == 176 ? (high > 208 ? 220 : 208) : wide == 208 ? 208 : 320;   // (one that's higher than 320 is mostly scrolled)
 	}
 }
 
