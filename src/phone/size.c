@@ -759,6 +759,15 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		*height = best >= 0 ? w : 360;
 		return true;
 	}
+	// (One that says it's for an upright phone, and has just a sign to turn it there)
+	if (upright && stood && w < h && words >= WORDS && painted <= 15) {
+		int full;
+		if (!stands(config, h, w, &there, &more, &full) ? there == NO_WORDS : full >= 50) {
+			*width = h;
+			*height = w;
+			return true;
+		}
+	}
 	static const int others[][2] = { { 240, 320 }, { 360, 640 }, { 176, 208 }, { 128, 160 } };
 	for (int i = 0; i < 4 && best >= 0 && !turned && h < 320 && blank(config, w, h); i++) {
 		if ((others[i][0] != w || others[i][1] != h) && !blank(config, others[i][0], others[i][1])) {
@@ -799,6 +808,12 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (told && !(known && *width <= w && *height <= h)) {
 		*width = w;
 		*height = h;
+	}
+	// (Most phones of the first years had a smaller screen than the one that's guessed otherwise)
+	char profile[64];
+	if (!known && !told && packageAttribute(config->package, "MicroEdition-Profile", profile, sizeof(profile)) && strstr(profile, "MIDP-1") && !strstr(profile, "MIDP-2")) {
+		*width = 176;
+		*height = 208;
 	}
 	return known || told;
 }
