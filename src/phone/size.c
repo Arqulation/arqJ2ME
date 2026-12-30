@@ -962,7 +962,7 @@ static void packedIn(const struct Package* package, int* width, int* height) {
 	}
 }
 
-bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	bool turned = false, upright = false;
 	if (stated(config->package, width, height, &turned, &upright)) {
 		return true;
@@ -1005,6 +1005,64 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		}
 	}
 	return known || told;
+}
+
+// Whether a game shows next to nothing on this screen once it has started, not even for a while. One that ends doesn't say
+static bool dark(const struct PhoneConfig* config, int width, int height, bool* ended) {
+	struct PhoneConfig trial = *config;
+	trial.width = width;
+	trial.height = height;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	if (phone) {
+		phone->mute = true;
+	}
+	int seen = 0;
+	for (int frame = 0; phone && frame < FRAMES && seen < 5 && !phone->vm->s->exited; frame++) {
+		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		if (frame >= LEAST_FRAMES && frame % 20 == 0) {
+			int i = 1;
+			while (i < width * height && phone->state->screen[i] == phone->state->screen[0]) {
+				i++;
+			}
+			seen += i < width * height;
+		}
+	}
+	*ended = !phone || phone->vm->s->exited;
+	phoneClose(phone);
+	return seen < 5;
+}
+
+bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+	bool const known = found(config, width, height);
+	bool ended;
+	if (!dark(config, *width, *height, &ended) || ended) {
+		return known;
+	}
+	// (One where it goes on when keys are pressed is better than one with a sign to turn the phone. Of the big ones the
+	// bigger comes first, as a picture that's cut off is worse than one with room around it)
+	static const int others[][2] = { { 240, 320 }, { 176, 208 }, { 128, 160 }, { 640, 360 }, { 480, 800 }, { 360, 640 }, { 320, 240 } };
+	int second = -1;
+	for (int i = 0; i < (int) (sizeof(others) / sizeof(*others)); i++) {
+		if ((others[i][0] == *width && others[i][1] == *height) || dark(config, others[i][0], others[i][1], &ended)) {
+			continue;
+		}
+		if (!still(config, others[i][0], others[i][1])) {
+			*width = others[i][0];
+			*height = others[i][1];
+			return true;
+		}
+		second = second < 0 ? i : second;
+	}
+	if (second >= 0) {
+		*width = others[second][0];
+		*height = others[second][1];
+		return true;
+	}
+	return known;
 }
 
 // By the classes of its own a maker's phones had
