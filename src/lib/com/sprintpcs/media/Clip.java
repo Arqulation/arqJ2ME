@@ -13,18 +13,18 @@ public class Clip {
     final int vibration;
 
     public Clip(String locator, String type, int priority, int vibration) {
-        Sound read;
+        byte[] data;
         try {
-            read = Sound.readOrSilence(Resource.whole(locator.startsWith("resource:") ? locator.substring(9) : locator));
+            data = Resource.whole(locator.startsWith("resource:") ? locator.substring(9) : locator);
         } catch (IOException e) {
-            read = Sound.silence(1000, null);
+            data = null;
         }
-        sound = read;
+        sound = Player.heard(data);
         this.vibration = vibration;
     }
 
     public Clip(byte[] data, String type, int priority, int vibration) {
-        sound = Sound.readOrSilence(data);
+        sound = Player.heard(data);
         this.vibration = vibration;
     }
 }

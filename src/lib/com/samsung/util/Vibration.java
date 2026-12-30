@@ -13,8 +13,9 @@ public final class Vibration {
         return true;
     }
 
+    // (1 to 5, but phones took no notice of it, and games give others)
     public static void start(int seconds, int strength) {
-        if (seconds < 0 || strength < 1 || strength > 5) {
+        if (seconds < 0) {
             throw new IllegalArgumentException();
         }
         Phone.vibrate(seconds > 60 ? 60000 : seconds * 1000);
