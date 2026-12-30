@@ -300,16 +300,12 @@ public class Form extends Screen {
     // --- Commands: the focused item's come after the form's
 
     Vector present() {
-        if (focus == null || focus.commands.isEmpty()) {
-            return commands;
-        }
         Vector all = new Vector();
-        for (int i = 0; i < focus.commands.size(); i++) {
-            all.addElement(focus.commands.elementAt(i));
+        Item item = focus;
+        if (item != null) {
+            copy(item.commands, all);
         }
-        for (int i = 0; i < commands.size(); i++) {
-            all.addElement(commands.elementAt(i));
-        }
+        copy(commands, all);
         return all;
     }
 

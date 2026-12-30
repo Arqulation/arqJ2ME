@@ -107,7 +107,8 @@ public class Alert extends Screen {
     }
 
     Vector present() {
-        return commands.isEmpty() ? dismiss : commands;
+        Vector all = super.present();
+        return all.isEmpty() ? dismiss : all;
     }
 
     boolean softEmpty() {

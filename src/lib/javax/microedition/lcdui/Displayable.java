@@ -157,9 +157,20 @@ public abstract class Displayable {
 
     // --- Soft keys: going back on the right, the rest on the left, in a menu when there's more than one
 
+    // (Another thread can add or remove one at any time)
+    static void copy(Vector from, Vector to) {
+        synchronized (from) {
+            for (int i = 0; i < from.size(); i++) {
+                to.addElement(from.elementAt(i));
+            }
+        }
+    }
+
     // The commands there are now, a focused item's too
     Vector present() {
-        return commands;
+        Vector all = new Vector();
+        copy(commands, all);
+        return all;
     }
 
     private static boolean goesBack(Command c) {
