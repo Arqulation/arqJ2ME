@@ -4,6 +4,7 @@
 #include "libretro.h"
 #include "files.h"
 #include "options.h"
+#include "osk.h"
 #include "stickdpad.h"
 #include "phone/phone.h"
 
@@ -33,6 +34,7 @@ static bool sensorOn, sensing;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
 static bool arrowsAreNumbers, leftStick, speaker;
+static int keyboardButton = -1;   // opens the one on the screen, -1 for none
 
 // --- The options
 
@@ -56,6 +58,15 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_rumble", "Rumble", NULL,
 		"Whether the pad rumbles when the phone would vibrate.",
 		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_j2me_osk", "On-Screen Keyboard", NULL,
+		"The button that opens the phone's keys over the picture, with letters too where there's something to write. Select closes it as well. "
+		"Each stick moves over half of it and L2 and R2 press, or the D-pad and A. X deletes. On a touch screen, touch the keys. "
+		"Off: R3 is the phone's Clear key.",
+		NULL, "input", { { "r3", "R3" }, { "l3", "L3" }, { "select", "Select" }, { "disabled", "Off" }, { NULL, NULL } }, "r3" },
+	{ "arq_j2me_osk_thumbs", "Two-Thumb Typing", NULL,
+		"How two thumbs type on the on-screen keyboard. Buttons, for a controller without sticks: the D-pad moves over the "
+		"left half and A, B, X and Y over the right, and L and R type.",
+		NULL, "input", { { "sticks", "Sticks" }, { "buttons", "Buttons" }, { NULL, NULL } }, "sticks" },
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
@@ -89,6 +100,11 @@ static void readOptions(void) {
 	leftStick = optionChoice(environ_cb, "arq_j2me_left_stick_dpad", whether, sizeof(whether) / sizeof(*whether), 1);
 	static const struct OptionChoice tilts[] = { { "both", TILT_BOTH }, { "stick", TILT_STICK }, { "sensor", TILT_SENSOR }, { "nothing", TILT_NONE } };
 	tiltWith = optionChoice(environ_cb, "arq_j2me_tilt", tilts, sizeof(tilts) / sizeof(*tilts), TILT_BOTH);
+	static const struct OptionChoice openers[] = { { "r3", RETRO_DEVICE_ID_JOYPAD_R3 }, { "l3", RETRO_DEVICE_ID_JOYPAD_L3 },
+		{ "select", RETRO_DEVICE_ID_JOYPAD_SELECT }, { "disabled", -1 } };
+	keyboardButton = optionChoice(environ_cb, "arq_j2me_osk", openers, sizeof(openers) / sizeof(*openers), RETRO_DEVICE_ID_JOYPAD_R3);
+	static const struct OptionChoice thumbs[] = { { "sticks", 0 }, { "buttons", 1 } };
+	oskPadThumbs(optionChoice(environ_cb, "arq_j2me_osk_thumbs", thumbs, sizeof(thumbs) / sizeof(*thumbs), 0));
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
@@ -113,7 +129,8 @@ static void describeInput(void) {
 	static struct retro_input_descriptor names[BUTTONS + 5];
 	size_t n = 0;
 	for (; n < BUTTONS; n++) {
-		names[n] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].button, buttons[n].name };
+		names[n] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].button,
+			(int) buttons[n].button == keyboardButton ? "On-Screen Keyboard" : buttons[n].name };
 	}
 	if (leftStick) {
 		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
@@ -171,6 +188,115 @@ static void askForKeyboard(bool now) {
 	}
 }
 
+// --- The keyboard on the screen (Arqulators' osk.h): the phone's keys, and letters while there's something to write
+
+enum { OSK_KEY, OSK_LETTER, OSK_SHIFT };
+#define KEY(label, row, x, width, key) { label, row, x, width, OSK_KEY, key }
+// (A character, and the one it is with Shift)
+#define LETTER(label, row, x, c, shifted) { label, row, x, 2, OSK_LETTER, (c) | (uint32_t) (shifted) << 16 }
+#define ABC(label, row, x) LETTER(label, row, x, label[0] + 'a' - 'A', label[0])
+
+static const struct OskKey phoneKeys[] = {
+	KEY("1", 0, 0, 2, KEY_0 + 1), KEY("2", 0, 2, 2, KEY_0 + 2), KEY("3", 0, 4, 2, KEY_0 + 3),
+	KEY("L SOFT", 0, 7, 2, KEY_SOFT_LEFT), KEY("^", 0, 9, 2, KEY_UP), KEY("R SOFT", 0, 11, 2, KEY_SOFT_RIGHT),
+	KEY("4", 1, 0, 2, KEY_0 + 4), KEY("5", 1, 2, 2, KEY_0 + 5), KEY("6", 1, 4, 2, KEY_0 + 6),
+	KEY("{", 1, 7, 2, KEY_LEFT), KEY("OK", 1, 9, 2, KEY_FIRE), KEY("}", 1, 11, 2, KEY_RIGHT),
+	KEY("7", 2, 0, 2, KEY_0 + 7), KEY("8", 2, 2, 2, KEY_0 + 8), KEY("9", 2, 4, 2, KEY_0 + 9),
+	KEY("~", 2, 9, 2, KEY_DOWN), KEY("CLR", 2, 11, 2, KEY_CLEAR),
+	KEY("*", 3, 0, 2, KEY_STAR), KEY("0", 3, 2, 2, KEY_0), KEY("#", 3, 4, 2, KEY_POUND),
+};
+static const struct OskKey letterKeys[] = {
+	LETTER("1\n!", 0, 0, '1', '!'), LETTER("2\n@", 0, 2, '2', '@'), LETTER("3\n#", 0, 4, '3', '#'), LETTER("4\n$", 0, 6, '4', '$'), LETTER("5\n%", 0, 8, '5', '%'),
+	LETTER("6\n/", 0, 10, '6', '/'), LETTER("7\n&", 0, 12, '7', '&'), LETTER("8\n*", 0, 14, '8', '*'), LETTER("9\n(", 0, 16, '9', '('), LETTER("0\n)", 0, 18, '0', ')'),
+	ABC("Q", 1, 0), ABC("W", 1, 2), ABC("E", 1, 4), ABC("R", 1, 6), ABC("T", 1, 8), ABC("Y", 1, 10), ABC("U", 1, 12), ABC("I", 1, 14), ABC("O", 1, 16), ABC("P", 1, 18),
+	ABC("A", 2, 0), ABC("S", 2, 2), ABC("D", 2, 4), ABC("F", 2, 6), ABC("G", 2, 8), ABC("H", 2, 10), ABC("J", 2, 12), ABC("K", 2, 14), ABC("L", 2, 16),
+	LETTER("DEL", 2, 18, '\b', '\b'),
+	{ "SHF\n\1", 3, 0, 2, OSK_SHIFT, 0 }, ABC("Z", 3, 2), ABC("X", 3, 4), ABC("C", 3, 6), ABC("V", 3, 8), ABC("B", 3, 10), ABC("N", 3, 12), ABC("M", 3, 14),
+	LETTER(",\n;", 3, 16, ',', ';'), LETTER(".\n:", 3, 18, '.', ':'),
+	KEY("L SOFT", 4, 0, 3, KEY_SOFT_LEFT), LETTER("-\n_", 4, 3, '-', '_'), { "SPACE", 4, 5, 5, OSK_LETTER, ' ' | ' ' << 16 },
+	LETTER("'\n\"", 4, 10, '\'', '"'), LETTER("?\n+", 4, 12, '?', '+'), { "ENTER", 4, 14, 3, OSK_LETTER, '\n' | '\n' << 16 }, KEY("R SOFT", 4, 17, 3, KEY_SOFT_RIGHT),
+};
+enum { LETTER_KEYS = sizeof(letterKeys) / sizeof(*letterKeys) };
+_Static_assert(LETTER_KEYS <= 64, "a bit for each");
+
+// The letters held last frame, a bit for each of letterKeys, and the frames to a held DEL's next
+static struct { uint64_t held; uint8_t repeat; } letters;
+enum { LETTERS_SIZE = 9, DELETE_DELAY = 24, DELETE_RATE = 4 };
+
+static void useKeyboard(void) {
+	static const struct OskPage phonePage = { "PHONE", phoneKeys, sizeof(phoneKeys) / sizeof(*phoneKeys), "CLR", "OK" };
+	static const struct OskPage letterPage = { "LETTERS", letterKeys, LETTER_KEYS, "DEL", "ENTER" };
+	static const struct OskPage* const all[] = { &letterPage, &phonePage };
+	bool const writing = phone->state->typing;
+	oskUse(writing ? all : all + 1, keyboardButton < 0 ? 0 : writing ? 2 : 1);
+}
+
+static uint32_t shownKeys;
+static uint64_t shownLetters;
+static void pressShown(const struct OskKey* key) {
+	if (key->target == OSK_KEY) {
+		shownKeys |= 1u << key->code;
+	} else if (key->target == OSK_LETTER) {
+		shownLetters |= (uint64_t) 1 << (key - letterKeys);
+	}
+}
+
+static void type(uint32_t c) {
+	if (typedCount < TYPED) {
+		typed[typedCount++] = (uint16_t) c;
+	}
+}
+
+// The letters pressed since the last frame, as typed
+static void typeShown(void) {
+	uint64_t const pressed = shownLetters & ~letters.held;
+	letters.held = shownLetters;
+	for (unsigned i = 0; i < LETTER_KEYS; i++) {
+		bool const deletes = (letterKeys[i].code & 0xFFFF) == '\b';
+		if (pressed >> i & 1) {
+			type(oskHeld(OSK_SHIFT, 0) ? letterKeys[i].code >> 16 : letterKeys[i].code & 0xFFFF);
+			letters.repeat = deletes ? DELETE_DELAY : letters.repeat;
+		} else if (deletes && shownLetters >> i & 1 && letters.repeat && !--letters.repeat) {
+			type('\b');
+			letters.repeat = DELETE_RATE;
+		}
+	}
+}
+
+// The screen with the keyboard on it: a small phone's twice as large, for the letters to be read
+static uint32_t shown[TALLEST * WIDEST];
+
+static void showScreen(void) {
+	int const scale = width < 176 && height <= TALLEST / 2 ? 2 : 1;
+	unsigned const w = (unsigned) (width * scale), h = (unsigned) (height * scale);
+	const uint32_t* picture = phone->state->screen;
+	if (!oskOpen()) {
+		video_cb(picture, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*picture));
+		return;
+	}
+	for (unsigned y = 0; y < h; y++) {
+		const uint32_t* const from = picture + y / (unsigned) scale * (unsigned) width;
+		for (unsigned x = 0; x < w; x++) {
+			shown[y * w + x] = from[x / (unsigned) scale];
+		}
+	}
+	oskDraw32(shown, w, w, h);
+	video_cb(shown, w, h, w * sizeof(*shown));
+}
+
+static void updateKeyboard(void) {
+	shownKeys = 0;
+	shownLetters = 0;
+	useKeyboard();
+	if (oskHas()) {
+		bool const toggle = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, (unsigned) keyboardButton) ||
+			(oskTakesPad() && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT));
+		oskUpdate(oskButtons(input_state_cb, 0, toggle));
+		oskForEachDown(pressShown);
+	}
+	typeShown();
+}
+
 // The device's own sensor is only on while a game wants it
 static void useSensor(bool on) {
 	if (on && !sensors.set_sensor_state && !environ_cb(RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE, &sensors)) {
@@ -211,13 +337,17 @@ static void readTilt(struct PhoneInput* in) {
 
 static struct PhoneInput readInput(void) {
 	struct PhoneInput in = { 0 };
+	updateKeyboard();
 	for (int i = 0; i < typedCount; i++) {
 		in.typed[i] = typed[i];
 	}
 	typedCount = 0;
-	in.keys = typedKeys;
+	in.keys = typedKeys | shownKeys;
+	if (oskTakesPad()) {
+		return in;
+	}
 	for (size_t i = 0; i < BUTTONS; i++) {
-		if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
+		if ((int) buttons[i].button != keyboardButton && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
 			enum PhoneKey const key = buttons[i].key;
 			in.keys |= key >= KEY_UP && key <= KEY_RIGHT ? direction(key, arrowsAreNumbers) : 1u << key;
 		}
@@ -253,7 +383,7 @@ void retro_set_audio_sample(retro_audio_sample_t cb) { (void) cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
 void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
-void retro_init(void) {}
+void retro_init(void) { oskSquarePixels(true); }
 void retro_deinit(void) {}
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 void retro_set_controller_port_device(unsigned port, unsigned device) { (void) port, (void) device; }
@@ -375,7 +505,7 @@ void retro_run(void) {
 		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 	}
 	audio_batch_cb(phone->audio[0], FRAME_SAMPLES);
-	video_cb(phone->state->screen, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*phone->state->screen));
+	showScreen();
 }
 
 // --- Loading
@@ -495,6 +625,8 @@ void retro_unload_game(void) {
 	useSensor(false);
 	sensing = false;
 	askForKeyboard(false);
+	oskUse(NULL, 0);
+	memset(&letters, 0, sizeof(letters));
 	if (phone && filesPath[0] && filesChanges(phone->files) != filesKept) {
 		keepFiles();
 	}
@@ -630,17 +762,38 @@ void retro_reset(void) {
 	phoneReset(phone, &config);
 }
 
-size_t retro_serialize_size(void) { return phone ? vmStateSize(phone->vm) : 0; }
+// (The keyboard's follows the phone's. A state from before there was one is without, and closes it)
+size_t retro_serialize_size(void) { return phone ? vmStateSize(phone->vm) + OSK_STATE_SIZE + LETTERS_SIZE : 0; }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!phone || size < vmStateSize(phone->vm)) {
+	if (!phone || size < retro_serialize_size()) {
 		return false;
 	}
 	vmSave(phone->vm, data);
+	uint8_t* const after = (uint8_t*) data + vmStateSize(phone->vm);
+	oskSave(after);
+	for (int i = 0; i < 8; i++) {
+		after[OSK_STATE_SIZE + i] = (uint8_t) (letters.held >> 8 * i);
+	}
+	after[OSK_STATE_SIZE + 8] = letters.repeat;
 	return true;
 }
 
-bool retro_unserialize(const void* data, size_t size) { return phone && phoneLoad(phone, data, size); }
+bool retro_unserialize(const void* data, size_t size) {
+	if (!phone || !phoneLoad(phone, data, size)) {
+		return false;
+	}
+	bool const has = size >= retro_serialize_size();
+	const uint8_t* const after = (const uint8_t*) data + vmStateSize(phone->vm);
+	useKeyboard();
+	oskLoad(after, has ? OSK_STATE_SIZE : 0);
+	memset(&letters, 0, sizeof(letters));
+	for (int i = 0; has && i < 8; i++) {
+		letters.held |= (uint64_t) after[OSK_STATE_SIZE + i] << 8 * i;
+	}
+	letters.repeat = has ? after[OSK_STATE_SIZE + 8] : 0;
+	return true;
+}
 
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {

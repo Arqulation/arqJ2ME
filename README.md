@@ -12,7 +12,11 @@ save states. Each ran for three minutes with keys at random without a crash; few
 - **Files:** a game's `.jar`, or its `.jad` with the `.jar` beside it, or a `.zip` of both. Some games need settings that
   only their `.jad` has: the core knows a few that are often lost, and the log says when a game asks for another. Your
   files are never changed, and a `.jad` of your own comes first.
-- **Text fields** take the number keys, as on a phone, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
+- **On-screen keyboard:** R3 (F10 in the app) opens the phone's keys over the picture, and letters too while there's something to
+  write. Each stick moves over half of it, and L2 and R2 press; or use the D-pad and A, or touch it. R3 or Select closes it.
+  **On-Screen Keyboard**, under Input, picks another button, or Off, when R3 is the phone's Clear key. **Two-Thumb Typing** is for a
+  controller without sticks.
+- **Text fields** take the number keys, as on a phone, the on-screen keyboard, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
 - **Screen and keys:** a game's files don't say which phone it was made for, so it's tried out for a moment when it's
   loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and ten or more for a few, but
