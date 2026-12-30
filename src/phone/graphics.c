@@ -535,6 +535,21 @@ NATIVE(copyArea) {
 
 // --- Text
 
+// Whether it's in there, in small letters or big ones
+static bool says(const uint16_t* text, uint32_t count, const char* word) {
+	uint32_t const length = (uint32_t) strlen(word);
+	for (uint32_t i = 0; i + length <= count; i++) {
+		uint32_t k = 0;
+		while (k < length && (text[i + k] | 0x20) == (uint8_t) word[k]) {
+			k++;
+		}
+		if (k == length) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // (this, text, from, count, x, y, font): x and y are the first letter's left end and the top of the line
 NATIVE(drawText) {
 	struct Surface s;
@@ -544,6 +559,10 @@ NATIVE(drawText) {
 	uint32_t const from = (uint32_t) args[2], count = (uint32_t) args[3];
 	if (from > length || count > length - from || !surfaceOf(vm, REF(0), &s)) {
 		return NATIVE_OK;
+	}
+	if (phoneOf(vm)->drawn) {
+		phoneOf(vm)->drawn->turn |= says(text + from, count, "rotate") || says(text + from, count, "landscape") || says(text + from, count, "turn your") ||
+			says(text + from, count, "screen mode") || says(text + from, count, "switch to other");
 	}
 	struct Fonts* const fonts = phoneOf(vm)->fonts;
 	int const font = args[6];

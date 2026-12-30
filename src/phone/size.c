@@ -711,7 +711,47 @@ static bool certain(const struct Drawn* d, int best) {
 	return whole && just > 50 && just * 20 > all * 19;
 }
 
-static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure) {
+// Whether the game writes on this screen that the phone should be turned, and then waits: others say it to a player whose
+// phone can be, or have the words in their story, and go on when keys are pressed
+static bool asks(const struct PhoneConfig* config, int width, int height) {
+	struct PhoneConfig trial = *config;
+	trial.width = width;
+	trial.height = height;
+	trial.startMs = 1000000000000;
+	trial.print = NULL;
+	trial.log = NULL;
+	char error[256];
+	struct Phone* const phone = phoneOpen(&trial, error, sizeof(error));
+	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
+	bool waits = false;   // the words were in what it showed last
+	int changed = 0;
+	if (phone && drawn) {
+		phone->mute = true;
+		phone->drawn = drawn;
+		drawn->watched = true;
+		uint32_t before = 0;
+		for (int frame = 0; frame < FRAMES && !phone->vm->s->exited; frame++) {
+			phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+			uint32_t now = 0;
+			for (int i = 0; i < width * height; i++) {
+				now = (now ^ phone->state->screen[i]) * 16777619;
+			}
+			if (now != before) {
+				waits = drawn->turn;
+				drawn->turn = false;
+				changed = frame;
+			}
+			before = now;
+		}
+		phone->drawn = NULL;
+	}
+	bool const turn = !phone || !drawn || (waits && changed < FRAMES / 2) || phone->vm->s->exited;
+	phoneClose(phone);
+	free(drawn);
+	return turn;
+}
+
+static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure, bool* turn) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -749,6 +789,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		fits = fitsWidth(drawn);
 	}
 	*sure = best >= 0 && drawn && certain(drawn, best);
+	*turn = drawn && drawn->turn;
 	bool const boxed = best >= 0;   // it kept to a screen of this size on a bigger one
 	bool const solid = phone && phone->vm->asked;
 	int highest = 0;   // of the pictures it showed for more than a moment
@@ -822,7 +863,8 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		return true;
 	}
 	// (Some that say so are for any phone, so what was found stays unless the game waits there to be turned)
-	if (best >= 0 && turned && *width < *height && still(config, *width, *height) && !still(config, *height, *width)) {
+	if (best >= 0 && turned && *width < *height && ((still(config, *width, *height) && !still(config, *height, *width)) ||
+			(asks(config, *width, *height) && !asks(config, *height, *width)))) {
 		int const w = *width;
 		*width = *height;
 		*height = w;
@@ -926,8 +968,8 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		return true;
 	}
 	int w, h;
-	bool sure = false;
-	bool const known = drawnFor(config, turned, upright, width, height, &sure), told = answered(config->package, &w, &h);
+	bool sure = false, turn = false;
+	bool const known = drawnFor(config, turned, upright, width, height, &sure, &turn), told = answered(config->package, &w, &h);
 	// (Its answer can have room for a touch screen's keys that this copy doesn't draw)
 	if (told && !(known && (sure || (*width <= w && *height <= h)))) {
 		*width = w;
@@ -949,6 +991,17 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		if ((*width != w || *height != h) && stands(config, *width, *height, &words, &colors, &painted) && words >= WORDS && !still(config, w, h)) {
 			*width = w;
 			*height = h;
+		}
+	}
+	// (On the trial's screen it asked to be turned: any it doesn't say so on will do, if it does on what was found)
+	if (turn && (known || told ? asks(config, *width, *height) : asks(config, WIDE, HIGH))) {
+		int const tries[][2] = { { *height, *width }, { 640, 360 }, { 320, 240 }, { 400, 240 }, { 240, 320 }, { 360, 640 }, { 176, 208 } };
+		for (size_t i = known || told ? 0 : 1; i < sizeof(tries) / sizeof(*tries); i++) {
+			if (!asks(config, tries[i][0], tries[i][1])) {
+				*width = tries[i][0];
+				*height = tries[i][1];
+				return true;
+			}
 		}
 	}
 	return known || told;
