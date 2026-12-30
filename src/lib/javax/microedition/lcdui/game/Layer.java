@@ -4,6 +4,7 @@
 package javax.microedition.lcdui.game;
 
 import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
 
 public abstract class Layer {
     int x;
@@ -11,6 +12,7 @@ public abstract class Layer {
     int width;
     int height;
     boolean visible = true;
+    private Image layerImage;
 
     Layer(int width, int height) {
         if (width < 0 || height < 0) {
@@ -18,6 +20,23 @@ public abstract class Layer {
         }
         this.width = width;
         this.height = height;
+    }
+
+    // (This and the next two are only in Siemens' older package, which is this one under another name)
+    protected Layer(Image image) {
+        this(image.getWidth(), image.getHeight());
+        layerImage = image;
+    }
+
+    protected Image getLayerImage() {
+        return layerImage;
+    }
+
+    protected void setLayerImage(Image image) {
+        if (image == null) {
+            throw new NullPointerException();
+        }
+        layerImage = image;
     }
 
     public void setPosition(int x, int y) {
