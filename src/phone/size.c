@@ -359,7 +359,7 @@ static int pictured(const struct Package* package, bool solid, bool* big) {
 	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
 	mz_zip_archive zip = { 0 };
 	int best = -1, highest = 0;
-	bool exact = false, loose = solid;
+	bool exact = false, loose = solid, more = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return -1;
 	}
@@ -372,6 +372,7 @@ static int pictured(const struct Package* package, bool solid, bool* big) {
 		int w, h;
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
 			bool const png = d[0] == 0x89;
+			more |= w >= 140 && h >= 130 && ((w & (w - 1)) || (h & (h - 1)));
 			*big |= w == 480 && h >= 100 && h != 320 && h <= 800;   // (480x320 is one that's turned)
 			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
 				// (So few phones were lower than 100 that it has to be just as high)
@@ -393,6 +394,9 @@ static int pictured(const struct Package* package, bool solid, bool* big) {
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	if (best >= 0 && !exact && sizes[best].width == 120 && more) {
+		return -1;   // (few phones were that narrow, and there's a picture that wouldn't go on one)
+	}
 	for (int i = 0; best >= 0 && !exact && (highest * 4 < sizes[best].height * 3 || (loose && highest + 4 < sizes[best].height)) && i < 3; i++) {
 		for (int k = 0; k < SIZES && sizes[best].width == often[i].width; k++) {
 			if (sizes[k].width == often[i].width && sizes[k].height == often[i].height && highest <= often[i].height) {
@@ -745,6 +749,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		fits = fitsWidth(drawn);
 	}
 	*sure = best >= 0 && drawn && certain(drawn, best);
+	bool const boxed = best >= 0;   // it kept to a screen of this size on a bigger one
 	bool const solid = phone && phone->vm->asked;
 	int highest = 0;   // of the pictures it showed for more than a moment
 	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
@@ -799,7 +804,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 			enum Words words;
 			int colors, here, there;
 			if (stands(config, sizes[best].width, sizes[best].height, &words, &colors, &here) && words >= WORDS && here <= 15 &&
-					(!stands(config, sizes[k].width, sizes[k].height, &words, &colors, &there) ? words == NO_WORDS : there >= 25 && there > 2 * here)) {
+					(!stands(config, sizes[k].width, sizes[k].height, &words, &colors, &there) ? words == NO_WORDS : there >= (boxed ? 50 : 25) && there > 2 * here)) {
 				best = k;
 			}
 			break;
@@ -855,7 +860,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
 	if (stood && (best < 0 || w != h || (few && words == BARE_WORDS)) && (few ? words >= WORDS : words != NOTHING)) {
 		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { h, w } };
-		for (size_t i = best < 0; i < (few ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
+		for (size_t i = best < 0; i < (few && !boxed ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
 			bool const common = i > 2 && i < 8;
 			if (upright && tries[i][0] > tries[i][1]) {
 				continue;
