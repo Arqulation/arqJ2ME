@@ -43,7 +43,7 @@ static size_t firstFrame(const uint8_t* data, size_t size) {
 		at += tag;
 	}
 	size_t const end = at + 4096;
-	while (at && at < end && size - at >= 4 && !isFrame(data + at)) {
+	while ((at || !data[0]) && at < end && size - at >= 4 && !isFrame(data + at)) {
 		at++;
 	}
 	return at;

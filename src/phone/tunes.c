@@ -893,6 +893,10 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 		*tune = (struct Tune) { .data = (uint8_t*) speech, .size = count * 2, .recorded = true, .rate = AMR_HZ, .ms = (int32_t) (count / (AMR_HZ / 1000)) };
 		return true;
 	}
+	static const uint8_t none[16];
+	if (size >= 16 && !memcmp(data, none, 16)) {   // an MP3 whose first frame was wiped
+		return phoneMp3(data, size, tune);
+	}
 	if (size >= 4 && (data[0] == 0xFF || !memcmp(data, "ID3", 3))) {
 		return phoneMp3(data, size, tune);
 	}
