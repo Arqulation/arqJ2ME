@@ -217,9 +217,8 @@ public final class Graphics3D {
 
     public void clear(Background b) {
         bound();
-        if (b != null && b.image != null) {
-            Object3D.check(b.image.format == (ints[Render.OPAQUE] != 0 ? Image2D.RGB : Image2D.RGBA));
-        }
+        // (The standard refuses a picture with see-through dots here when the screen has none. Phones can't have: a game's
+        // grass is such a picture, solid all over. So it's drawn, as solid as the screen is)
         ints[Render.WRITE] = (b == null || b.colorClear ? 4 : 0) | (b == null || b.depthClear ? 2 : 0);
         ints[Render.COLOR] = b == null ? 0 : b.color;
         Render.clear(objects, ints);
@@ -355,10 +354,6 @@ public final class Graphics3D {
         Camera c = world.camera;
         Transform t = new Transform();
         if (c == null || !c.getTransformTo(world, t)) {
-            throw new IllegalStateException();
-        }
-        if (world.background != null && world.background.image != null
-            && world.background.image.format != (ints[Render.OPAQUE] != 0 ? Image2D.RGB : Image2D.RGBA)) {
             throw new IllegalStateException();
         }
         setCamera(c, t);
