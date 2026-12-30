@@ -244,6 +244,11 @@ public class Sprite extends Layer {
         hitHeight = h;
     }
 
+    // (What Siemens' own copy of this class called it)
+    public void setCollisionRectangle(int px, int py, int w, int h) {
+        defineCollisionRectangle(px, py, w, h);
+    }
+
     private int hitLeft() {
         return x + turnedX(hitX, hitY, hitWidth, hitHeight);
     }
