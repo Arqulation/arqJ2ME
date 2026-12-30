@@ -236,9 +236,12 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	static const struct NativeName* const natives[] = { phoneNatives, graphicsNatives, storeNatives, filesNatives, soundNatives, nokiaNatives, renderNatives, NULL };
 	static const char* const solid[] = { "javax/microedition/m3g/Graphics3D", "com/mascotcapsule/micro3d/v3/Graphics3D", NULL };
 	static const char* const files[] = { "javax/microedition/io/file/FileConnection", "javax/microedition/io/file/FileSystemRegistry", NULL };
+	// (Other makers' phones had Nokia's, but not these)
+	static const char* const nokia[] = { "com/nokia/mid/", NULL };
+	static const char* const rivals[] = { "com/siemens/", "com/motorola/", "mmpp/", NULL };
 	size_t const own = sizeof(struct PhoneState) + (size_t) config->width * (size_t) config->height * sizeof(uint32_t);
 	struct VmConfig const vm = { .jar = config->package->jar, .jarSize = config->package->jarSize, .heapSize = config->heapSize << (config->width * config->height >= 320 * 480),
-		.startMs = config->startMs, .main = main, .natives = natives, .askedFor = solid, .user = phone, .print = config->print, .log = config->log,
+		.startMs = config->startMs, .main = main, .natives = natives, .askedFor = solid, .ofMaker = nokia, .rivals = rivals, .user = phone, .print = config->print, .log = config->log,
 		.printUser = config->user, .deviceSize = own, .moreFor = files, .moreSize = FILES_SIZE };
 	soundTables();
 	phone->package = config->package;

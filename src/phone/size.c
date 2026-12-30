@@ -1081,11 +1081,11 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
 	enum KeyLayout found = LAYOUT_COMMON;
-	bool told = false, motorola = false;
+	bool told = false, motorola = false, nokia = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return found;
 	}
-	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && found == LAYOUT_COMMON; i++) {
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); i++) {
 		static const uint8_t pushed[3] = { 0x11, 0xFF, 0x36 };   // (sipush -202)
 		mz_zip_archive_file_stat about;
 		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size > 1 << 20 || !strstr(about.m_filename, ".class")) {
@@ -1110,6 +1110,10 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 			}
 			told |= six && seven;
 			motorola |= six && seven && positive;
+			static const char other[] = "com/nokia/mid/";
+			for (size_t at = 0; at + sizeof(other) - 1 <= size && !nokia; at++) {
+				nokia = d[at] == 'c' && !memcmp(d + at, other, sizeof(other) - 1);
+			}
 			for (int m = 0; m < 2; m++) {
 				size_t const length = strlen(makers[m].name);
 				for (size_t at = 0; at + length <= size && found == LAYOUT_COMMON; at++) {
@@ -1120,8 +1124,9 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	// (With Nokia's as well they don't tell: it's asked for by name, or used only on a phone that has it)
 	*others = told && !motorola;
-	return found;
+	return nokia ? LAYOUT_COMMON : found;
 }
 
 enum { KEY_POINTS = 5, KEY_POINT = 180, KEY_FRAMES = 15 };

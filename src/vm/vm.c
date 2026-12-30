@@ -48,7 +48,7 @@ static bool startMain(struct Vm* vm, const struct VmConfig* config) {
 	return true;
 }
 
-// Whether the game's own classes name one of these
+// Whether the game's own classes name one of these, or for one that ends with a /, any in that package
 static bool namesAny(const struct Vm* vm, const char* const* names) {
 	for (uint32_t i = FIRST_CLASS; names && i < vm->classCount; i++) {
 		const struct Class* const c = vm->classes[i];
@@ -56,7 +56,8 @@ static bool namesAny(const struct Vm* vm, const char* const* names) {
 			uint32_t const text = c->constants[k].tag == 7 ? c->constants[k].a : 0;
 			const char* const name = text && text < c->constantCount && c->constants[text].tag == 1 ? c->constants[text].v.s : NULL;
 			for (const char* const* n = names; name && *n; n++) {
-				if (!strcmp(*n, name)) {
+				size_t const length = strlen(*n);
+				if (!strncmp(*n, name, length) && ((*n)[length - 1] == '/' || !name[length])) {
 					return true;
 				}
 			}
@@ -86,6 +87,7 @@ struct Vm* vmOpen(const struct VmConfig* config, char* error, size_t errorSize) 
 	bool good = heapSize >= 1 << 16 && !(heapSize & (heapSize - 1)) && loadProgram(vm, config);
 	if (good) {
 		vm->asked = namesAny(vm, config->askedFor);
+		vm->rivals = namesAny(vm, config->ofMaker) ? config->rivals : NULL;
 		vm->deviceSize += namesAny(vm, config->moreFor) ? config->moreSize : 0;
 		vm->blockSize = lay(vm, NULL, heapSize);
 		vm->s = calloc(1, vm->blockSize);
