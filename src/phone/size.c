@@ -1042,6 +1042,14 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (!dark(config, *width, *height, &ended) || ended) {
 		return known;
 	}
+	// (Its keys can be ones only its maker's phones had, and it waits for one)
+	struct PhoneConfig own = *config;
+	own.width = *width;
+	own.height = *height;
+	own.layout = phoneMaker(&own);
+	if (own.layout != config->layout && !dark(&own, *width, *height, &ended)) {
+		return known;
+	}
 	// (One where it goes on when keys are pressed is better than one with a sign to turn the phone. Of the big ones the
 	// bigger comes first, as a picture that's cut off is worse than one with room around it)
 	static const int others[][2] = { { 240, 320 }, { 176, 208 }, { 128, 160 }, { 640, 360 }, { 480, 800 }, { 360, 640 }, { 320, 240 } };
