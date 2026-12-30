@@ -3,6 +3,7 @@
 
 package javax.microedition.lcdui;
 
+import arq.KeyTaker;
 import arq.Phone;
 import java.util.Vector;
 
@@ -248,6 +249,9 @@ public class Form extends Screen {
     }
 
     void keyDown(int key, boolean repeated) {
+        if (this instanceof KeyTaker && ((KeyTaker) this).takes(Phone.code(key))) {
+            return;
+        }
         contentHeight();
         Item item = focus;
         if (item != null && item.keyIn(key, repeated)) {

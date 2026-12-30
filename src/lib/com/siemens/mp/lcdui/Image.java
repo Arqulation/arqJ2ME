@@ -14,6 +14,10 @@ public class Image extends com.siemens.mp.ui.Image {
         throw new IOException();
     }
 
+    public static void writeImageToFile(javax.microedition.lcdui.Image image, String filename, int kind) throws IOException {
+        throw new IOException();
+    }
+
     public static javax.microedition.lcdui.Image createImageFromFile(String filename, boolean fit) throws IOException {
         return createImageFromFile(filename, fit ? arq.Phone.width() : 0, fit ? arq.Phone.height() : 0);
     }
