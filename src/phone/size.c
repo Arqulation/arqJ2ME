@@ -191,19 +191,76 @@ static int low(const struct Drawn* d) {
 	return height == 149 || height == 160 ? sizeOf(128, height) : -1;
 }
 
+// A game that paints the left and the right of a screen too big for it, and has its own between the two
+static int between(const struct Drawn* d) {
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const left = &d->fills[i];
+		for (int k = 0; left->count > 1 && !left->x && k < DRAWN_PICTURES; k++) {
+			const struct Placed* const right = &d->fills[k];
+			int const width = right->x - left->width;
+			if (right->count > 1 && right->y == left->y && right->height == left->height && width > 0 && abs(left->width + right->x - WIDE) <= 2 && right->x + right->width >= WIDE) {
+				for (int n = 0; left->height == HIGH && n < DRAWN_PICTURES; n++) {   // (and over it)
+					const struct Placed* const top = &d->fills[n];
+					int const size = top->count > 1 && !top->x && !top->y && top->width >= WIDE && 2 * top->height < HIGH ? sizeOf(width, HIGH - 2 * top->height) : -1;
+					if (size >= 0) {
+						return size;
+					}
+				}
+				int const size = left->height == HIGH ? sizeOf(width, usual(width)) : abs(2 * left->y + left->height - HIGH) <= 2 ? sizeOf(width, left->height) : -1;
+				if (size >= 0) {
+					return size;
+				}
+			}
+		}
+	}
+	return -1;
+}
+
+// A game that draws one part of the screen and never any more, from the corner on, as big as no phone's: the biggest
+// of the common screens that has room there
+static int within(const struct Drawn* d) {
+	static const int common[][2] = { { 240, 320 }, { 176, 208 }, { 128, 160 }, { 128, 128 } };
+	int all = 0, most = 0, width = 0, height = 0;
+	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
+		all += d->boxes[i].count;
+		if (!d->boxes[i].x0 && !d->boxes[i].y0 && d->boxes[i].count > most) {
+			most = d->boxes[i].count;
+			width = d->boxes[i].x1;
+			height = d->boxes[i].y1;
+		}
+	}
+	for (int k = 0; k < 4 && most > 100 && most * 20 > all * 19 && width < WIDE - 10 && height < HIGH - 80; k++) {
+		if (common[k][0] <= width && common[k][1] <= height) {
+			return width * 4 <= common[k][0] * 5 && height * 4 <= common[k][1] * 5 ? sizeOf(common[k][0], common[k][1]) : -1;
+		}
+	}
+	return -1;
+}
+
 // The size with its top left corner, were it in the middle of the big screen, where the game puts a picture as wide
 // as it. Or the one a picture or a filled box is just as big as, in the corner or the middle
 static int placed(const struct Drawn* d, bool fits) {
+	int best = -1;
+	bool once = false;   // all there was of it is a picture that was gone at once
 	for (int i = 0; i < 2 * DRAWN_PICTURES; i++) {
 		const struct Placed* const p = i < DRAWN_PICTURES ? &d->pictures[i] : &d->fills[i - DRAWN_PICTURES];
 		int const x = 2 * p->x + p->width - WIDE, y = 2 * p->y + p->height - HIGH;
 		for (int k = 0; p->count && k < SIZES; k++) {
 			int const w = sizes[k].width, h = sizes[k].height;
 			bool const above = i < DRAWN_PICTURES && p->width == w && !x && 2 * p->y + h == HIGH && p->height >= h;
-			if (above || (!fits && p->width == w && p->height == h && (!p->x || abs(x) <= 2) && (!p->y || abs(y) <= 2))) {
-				return k;
+			// (A maker's sign can be as big as the smallest phones' screen, so it's the biggest that counts. Not one that's
+			// gone at once, or is square as so many pictures are, or a box in the corner when there's more than that sign)
+			bool const more = i < DRAWN_PICTURES ? p->count > 1 && (w != h || w <= 128) : (p->count > 5 && abs(x) <= 2 && abs(y) <= 2) || (once && !p->x && !p->y && h == usual(w));
+			bool const title = fits && i < DRAWN_PICTURES && p->count > 5 && p->width == w && p->height == h && h == usual(w) && !x && !p->y;
+			if ((above || title || (!fits && p->width == w && p->height == h && (!p->x || abs(x) <= 2) && (!p->y || abs(y) <= 2))) &&
+					(best < 0 || (more && w > sizes[best].width && h > sizes[best].height))) {
+				best = k;
+				once = i < DRAWN_PICTURES && p->count == 1;
 			}
 		}
+	}
+	if (best >= 0) {
+		return best;
 	}
 	// (Or one drawn over and over in the corner, and short of its last row)
 	for (int i = 0; i < DRAWN_PICTURES && !fits; i++) {
@@ -636,7 +693,21 @@ static bool answered(const struct Package* package, int* width, int* height) {
 	return found;
 }
 
-static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height) {
+// It drew a screen of this size and next to nothing else, and has a picture just as big
+static bool certain(const struct Drawn* d, int best) {
+	int all = 0, just = 0;
+	bool whole = false;
+	for (int i = 0; i < DRAWN_BOXES && d->boxes[i].count; i++) {
+		all += d->boxes[i].count;
+		just += !d->boxes[i].x0 && !d->boxes[i].y0 && d->boxes[i].x1 == sizes[best].width && d->boxes[i].y1 == sizes[best].height ? d->boxes[i].count : 0;
+	}
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		whole |= d->pictures[i].count && !d->pictures[i].x && !d->pictures[i].y && exactly(&d->pictures[i], sizes[best].width, sizes[best].height);
+	}
+	return whole && just > 50 && just * 20 > all * 19;
+}
+
+static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -673,6 +744,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		best = judged(drawn, &lead, &middle);
 		fits = fitsWidth(drawn);
 	}
+	*sure = best >= 0 && drawn && certain(drawn, best);
 	bool const solid = phone && phone->vm->asked;
 	int highest = 0;   // of the pictures it showed for more than a moment
 	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
@@ -694,7 +766,9 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		wide |= drawn->pictures[i].count > 5 && exactly(&drawn->pictures[i], 400, 240);
 	}
 	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
+	best = best < 0 && drawn ? between(drawn) : best;
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
+	best = best < 0 && drawn && !fits ? within(drawn) : best;
 	for (int i = 0; best < 0 && drawn && i < DRAWN_PICTURES; i++) {   // (made for a screen higher than the trial's)
 		if (drawn->fills[i].count > 5 && !drawn->fills[i].x && !drawn->fills[i].y && drawn->fills[i].width == 480 && drawn->fills[i].height == 800) {
 			free(drawn);
@@ -779,7 +853,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// Or it asks, in words, for a screen where it'd have a picture to show. What it says is to turn the phone, but some
 	// say so on any that isn't just as wide as theirs
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
-	if (stood && (best < 0 || w != h) && (few ? words >= WORDS : words != NOTHING)) {
+	if (stood && (best < 0 || w != h || (few && words == BARE_WORDS)) && (few ? words >= WORDS : words != NOTHING)) {
 		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { h, w } };
 		for (size_t i = best < 0; i < (few ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
 			bool const common = i > 2 && i < 8;
@@ -847,9 +921,10 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		return true;
 	}
 	int w, h;
-	bool const known = drawnFor(config, turned, upright, width, height), told = answered(config->package, &w, &h);
+	bool sure = false;
+	bool const known = drawnFor(config, turned, upright, width, height, &sure), told = answered(config->package, &w, &h);
 	// (Its answer can have room for a touch screen's keys that this copy doesn't draw)
-	if (told && !(known && *width <= w && *height <= h)) {
+	if (told && !(known && (sure || (*width <= w && *height <= h)))) {
 		*width = w;
 		*height = h;
 	}
