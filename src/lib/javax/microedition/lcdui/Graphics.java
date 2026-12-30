@@ -101,10 +101,8 @@ public class Graphics {
     }
 
     public void setColor(int red, int green, int blue) {
-        if (((red | green | blue) & ~255) != 0) {
-            throw new IllegalArgumentException();
-        }
-        color = 0xff000000 | red << 16 | green << 8 | blue;
+        // (MIDP refuses a part over 255, but games that fade a color past the end count on phones that didn't)
+        color = 0xff000000 | (red & 255) << 16 | (green & 255) << 8 | blue & 255;
     }
 
     public void setColor(int rgb) {
@@ -245,7 +243,7 @@ public class Graphics {
         if (from < 0 || count < 0 || from > text.length() - count) {
             throw new StringIndexOutOfBoundsException();
         }
-        if ((anchor & ~(HCENTER | LEFT | RIGHT | TOP | BOTTOM | BASELINE)) != 0) {
+        if ((anchor & ~(HCENTER | VCENTER | LEFT | RIGHT | TOP | BOTTOM | BASELINE)) != 0) {
             throw new IllegalArgumentException();
         }
         if ((anchor & (HCENTER | RIGHT)) != 0) {
@@ -256,6 +254,8 @@ public class Graphics {
             y -= font.getHeight();
         } else if ((anchor & BASELINE) != 0) {
             y -= font.getBaselinePosition();
+        } else if ((anchor & VCENTER) != 0) {
+            y -= font.getHeight() / 2;   // (MIDP has this for images only, but games ask for it)
         }
         drawText(text, from, count, x, y, font.number);
     }
@@ -293,12 +293,27 @@ public class Graphics {
     }
 
     public void drawRegion(Image image, int sx, int sy, int w, int h, int turn, int x, int y, int anchor) {
-        if (turn < 0 || turn > 7 || w < 0 || h < 0 || sx < 0 || sy < 0 || sx > image.width - w || sy > image.height - h || image.pixels == pixels) {
+        if (turn < 0 || turn > 7 || w < 0 || h < 0 || image.pixels == pixels) {
             throw new IllegalArgumentException();
         }
         int wide = (turn & 4) != 0 ? h : w;
         int high = (turn & 4) != 0 ? w : h;
-        drawPixels(image.pixels, image.width, image.height, image.alpha, sx, sy, w, h, turn, anchorX(x, wide, anchor), anchorY(y, high, anchor));
+        x = anchorX(x, wide, anchor);
+        y = anchorY(y, high, anchor);
+        // (MIDP refuses a part that isn't all in the image, but games count on phones that drew what there is of it)
+        if (sx <= -w || sy <= -h || sx >= image.width || sy >= image.height) {
+            return;
+        }
+        int left = sx < 0 ? -sx : 0, top = sy < 0 ? -sy : 0;
+        int right = sx > image.width - w ? sx - (image.width - w) : 0, bottom = sy > image.height - h ? sy - (image.height - h) : 0;
+        int across = (turn & 2) != 0 ? right : left, down = (turn & 1) != 0 ? bottom : top;
+        x += (turn & 4) != 0 ? down : across;
+        y += (turn & 4) != 0 ? across : down;
+        sx += left;
+        sy += top;
+        w -= left + right;
+        h -= top + bottom;
+        drawPixels(image.pixels, image.width, image.height, image.alpha, sx, sy, w, h, turn, x, y);
     }
 
     private native void drawRgb(int[] rgb, int offset, int scan, int x, int y, int w, int h, boolean alpha);
