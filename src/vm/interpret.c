@@ -94,6 +94,14 @@ static struct Method* resolveMethod(struct Vm* vm, const struct Class* c, unsign
 			throwNew(vm, "java/lang/NoSuchMethodError", "%s.%s%s", of->name, name, desc);
 			return NULL;
 		}
+		if (!(m->flags & ACC_STATIC) == isStatic && strlen(name) < 64) {
+			// (Some of the library's are called with an object by one game and without by another: it has both, which
+			// Java can't by one name)
+			char other[80];
+			snprintf(other, sizeof(other), "%s$other", name);
+			struct Method* const o = findMethodText(vm, of, other, desc);
+			m = o && !(o->flags & ACC_STATIC) != isStatic ? o : m;
+		}
 		k->v.method = m;
 		k->resolved = true;
 	}

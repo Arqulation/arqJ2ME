@@ -15,12 +15,20 @@ public class Connection {
         throw new IOException();
     }
 
-    // (Both without an object, going by a game that calls the first so)
-    public static void setListener(ConnectionListener listener) {
+    // (Some games call these with an object, others without: see resolveMethod in src/vm/interpret.c)
+    public void setListener(ConnectionListener listener) {
         Connection.listener = listener;
     }
 
-    public static ConnectionListener getListener() {
+    public static void setListener$other(ConnectionListener listener) {
+        Connection.listener = listener;
+    }
+
+    public ConnectionListener getListener() {
+        return listener;
+    }
+
+    public static ConnectionListener getListener$other() {
         return listener;
     }
 }

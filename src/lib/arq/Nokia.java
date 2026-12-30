@@ -50,7 +50,16 @@ public final class Nokia implements DirectGraphics {
     }
 
     public void drawImage(Image image, int x, int y, int anchor, int manipulation) {
-        g.drawRegion(image, 0, 0, image.getWidth(), image.getHeight(), turn(manipulation), x, y, anchor);
+        int turn = turn(manipulation);
+        try {
+            g.drawRegion(image, 0, 0, image.getWidth(), image.getHeight(), turn, x, y, anchor);
+        } catch (IllegalArgumentException e) {
+            if (!image.isMutable()) {
+                throw e;
+            }
+            // (MIDP's can't draw an image on itself, but games have Nokia's do so)
+            g.drawRegion(Image.createImage(image), 0, 0, image.getWidth(), image.getHeight(), turn, x, y, anchor);
+        }
     }
 
     private static void check(boolean good) {
