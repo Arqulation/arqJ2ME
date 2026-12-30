@@ -26,7 +26,13 @@
 
 enum { MOST = 3 << 19 };   // samples kept: 36 s at 44.1 kHz. A longer one is kept at half the rate, or a quarter
 
-// Where the first frame is: after the tags, and the zeros some have
+// Layer 3, and a rate and bits that there are
+static bool isFrame(const uint8_t* d) {
+	return d[0] == 0xFF && (d[1] & 0xE6) == 0xE2 && (d[1] & 0x18) != 8 && d[2] >> 4 != 15 && (d[2] & 12) != 12;
+}
+
+// Where the first frame is: after the tags, and what some have there: zeros, or a frame of the encoder's own notes that
+// has lost its start
 static size_t firstFrame(const uint8_t* data, size_t size) {
 	size_t at = 0;
 	while (size - at >= 10 && !memcmp(data + at, "ID3", 3)) {
@@ -36,16 +42,18 @@ static size_t firstFrame(const uint8_t* data, size_t size) {
 		}
 		at += tag;
 	}
-	while (at && at < size && !data[at]) {
+	size_t const end = at + 4096;
+	while (at && at < end && size - at >= 4 && !isFrame(data + at)) {
 		at++;
 	}
 	return at;
 }
 
 bool phoneMp3(const uint8_t* data, size_t size, struct Tune* tune) {
+	// (The name and so on at the end isn't a frame, and in a short file the decoder looks as far as that)
+	size -= size >= 128 && !memcmp(data + size - 128, "TAG", 3) ? 128 : 0;
 	size_t at = size < 1 << 25 ? firstFrame(data, size) : size;
-	// (Layer 3, and a rate and bits that there are)
-	if (size - at < 4 || data[at] != 0xFF || (data[at + 1] & 0xE6) != 0xE2 || (data[at + 1] & 0x18) == 8 || data[at + 2] >> 4 == 15 || (data[at + 2] & 12) == 12) {
+	if (size - at < 4 || !isFrame(data + at)) {
 		return false;
 	}
 	drmp3dec* const decoder = malloc(sizeof(*decoder));

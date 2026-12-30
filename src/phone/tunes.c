@@ -396,12 +396,14 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 	if (kind == 0x55) {
 		return phoneMp3(sound, length, tune);
 	}
-	int16_t* const out = malloc(length * 4 + 16);
+	int16_t* const out = malloc(length * (kind == 49 ? 10 : 4) + 16);
 	size_t count = 0;
 	if (!out) {
 		return false;
 	}
-	if (kind == 17 && width == 4 && block > 4 * channels) {
+	if (kind == 49 && channels == 1 && block == GSM_BYTES) {
+		count = phoneGsm(sound, length, out);
+	} else if (kind == 17 && width == 4 && block > 4 * channels) {
 		for (size_t at = 0; at < length; at += block) {
 			size_t const has = length - at < block ? length - at : block, first = count;
 			for (unsigned c = 0; c < channels && has > 4 * channels; c++) {
@@ -433,6 +435,32 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 			out[count++] = (int16_t) (sum / (int) channels);
 		}
 	} else {
+		free(out);
+		return false;
+	}
+	*tune = (struct Tune) { .data = (uint8_t*) out, .size = count * 2, .recorded = true, .rate = (int32_t) rate, .ms = (int32_t) ((uint64_t) count * 1000 / rate) };
+	return true;
+}
+
+// Sun's .au: whole samples with the high byte first, or companded ones
+static bool readAu(const uint8_t* data, size_t size, struct Tune* tune) {
+	size_t const start = (size_t) data[4] << 24 | (size_t) data[5] << 16 | (size_t) data[6] << 8 | data[7];
+	unsigned const kind = data[15], rate = (unsigned) data[17] << 16 | (unsigned) data[18] << 8 | data[19], channels = data[23], each = channels * (kind == 3 ? 2 : 1);
+	if (start < 24 || start >= size || data[12] | data[13] | data[14] | data[16] | data[20] | data[21] | data[22] || (kind != 1 && kind != 2 && kind != 3 && kind != 27) ||
+			!channels || channels > 2 || rate < 1000 || rate > 96000 || size > 1 << 25) {
+		return false;
+	}
+	int16_t* const out = malloc((size - start) * sizeof(*out) + 16);
+	size_t count = 0;
+	for (size_t at = start; out && size - at >= each; at += each) {
+		int sum = 0;
+		for (unsigned c = 0; c < channels; c++) {
+			const uint8_t* const p = data + at + c * (each / channels);
+			sum += kind == 3 ? (int16_t) (p[0] << 8 | p[1]) : kind == 2 ? (int8_t) p[0] * 256 : companded(p[0], kind == 1);
+		}
+		out[count++] = (int16_t) (sum / (int) channels);
+	}
+	if (!count) {
 		free(out);
 		return false;
 	}
@@ -848,6 +876,9 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 	}
 	if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WAVE", 4)) {
 		return readWave(data, size, tune);
+	}
+	if (size >= 24 && !memcmp(data, ".snd", 4)) {
+		return readAu(data, size, tune);
 	}
 	if (size >= 16 && !memcmp(data, "MMMD", 4)) {
 		return readSmaf(data, size, tune);
