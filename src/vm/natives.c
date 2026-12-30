@@ -532,11 +532,14 @@ NATIVE(resourceFind) {
 	NOT_NULL(args[0]);
 	char name[1024];
 	stringText(vm, REF(0), name, sizeof(name));
-	int at = 0;     // (some games write two slashes in front, and Java took one off)
-	while (name[at] == '/') {
-		at++;
+	size_t to = 0;   // (some games write two slashes, in front or between)
+	for (size_t at = 0; name[at]; at++) {
+		if (name[at] != '/' || (to && name[to - 1] != '/')) {
+			name[to++] = name[at];
+		}
 	}
-	args[0] = vmResourceIndex(vm, name + at);
+	name[to] = 0;
+	args[0] = vmResourceIndex(vm, name);
 	return NATIVE_OK;
 }
 NATIVE(resourceSize) {

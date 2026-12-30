@@ -55,7 +55,7 @@ final class Runner extends Thread implements Shell.Starter {
             }
             if (part(line, 2).length() > 0) {
                 names.addElement(part(line, 0));
-                classes.addElement(part(line, 2));
+                classes.addElement(part(line, 2).replace('/', '.'));   // (one has it as in a class file)
             }
         }
         Shell.run(new Runner(), names, classes);

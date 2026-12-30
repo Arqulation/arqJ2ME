@@ -230,9 +230,10 @@ public abstract class Displayable {
         act(c);
     }
 
-    // True when a key was the commands'
+    // True when a key was the commands'. (A canvas that has the whole screen shows none: some games draw them there
+    // themselves, tell no one to listen for them, and wait for the key)
     private boolean softKey(int key) {
-        if (present().isEmpty() || (key != Phone.SOFT_LEFT && key != Phone.SOFT_RIGHT)) {
+        if (present().isEmpty() || (key != Phone.SOFT_LEFT && key != Phone.SOFT_RIGHT) || (listener == null && whole())) {
             return false;
         }
         if (key == Phone.SOFT_RIGHT) {
