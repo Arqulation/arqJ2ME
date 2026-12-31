@@ -26,6 +26,10 @@ public class Display {
     final int height = Phone.height();
     private final int[] picture = new int[width * height];   // what Canvas.paint draws on
     private final Object painting = new Object();            // held while something's painted
+    // Phones had one picture for what's painted and what's flushed, and some games paint over what they flushed, or flush
+    // while they paint. So what's flushed is put in the picture for painting too, when there's more to paint.
+    private boolean inPaint;
+    private boolean flushed;
 
     // Under this object's lock:
     private Displayable current;     // what setCurrent was last given
@@ -218,14 +222,20 @@ public class Display {
                 w = right - left;
                 h = bottom - top;
             }
+            if (flushed) {
+                flushed = false;
+                Phone.keep(picture, 0, 0, width, height);
+            }
             Graphics g = new Graphics(picture, width, height);
             g.setClip(x, y, w, h);
             g.limit();
+            inPaint = true;
             try {
                 d.paintAll(g);
             } catch (Throwable e) {
                 e.printStackTrace();
             }
+            inPaint = false;
             Phone.flush(picture, width, height, x, y, w, h, x, y);
         }
     }
@@ -235,6 +245,11 @@ public class Display {
         synchronized (painting) {
             if (isShown(d) && !d.menuOpen()) {
                 Phone.flush(pixels, w, h, sx, sy, cw, ch, x, y);
+                if (inPaint) {
+                    Phone.keep(picture, x, y, cw < w - sx ? cw : w - sx, ch < h - sy ? ch : h - sy);
+                } else {
+                    flushed = true;
+                }
             }
         }
     }

@@ -79,6 +79,9 @@ public final class Phone {
     // Part of a picture (w by h from sx, sy) to the screen at x, y
     public static native void flush(int[] pixels, int width, int height, int sx, int sy, int w, int h, int x, int y);
 
+    // Copies a part of what's on the screen into a picture as big as the screen
+    public static native void keep(int[] picture, int x, int y, int w, int h);
+
     public static int code(int key) {
         return key < 10 ? '0' + key : key == STAR ? '*' : key == POUND ? '#' : CODES[layout()][key - UP];
     }

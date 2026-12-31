@@ -672,6 +672,22 @@ NATIVE(flush) {
 	return NATIVE_OK;
 }
 
+NATIVE(keepScreen) {
+	NOT_NULL(args[0]);
+	uint32_t length = 0;
+	uint32_t* const to = (uint32_t*) (void*) arrayData(vm, REF(0), &length);
+	const struct PhoneState* const p = phoneOf(vm)->state;
+	int64_t const x = most(args[1], 0), y = most(args[2], 0);
+	int64_t const w = least((int64_t) args[1] + args[3], p->width) - x, h = least((int64_t) args[2] + args[4], p->height) - y;
+	bool const unseen = phoneOf(vm)->drawn && phoneOf(vm)->mute && !phoneOf(vm)->drawn->watched;   // (nothing was flushed)
+	if (w > 0 && h > 0 && !unseen && (int64_t) p->width * p->height <= length) {
+		for (int64_t j = 0; j < h; j++) {
+			memcpy(to + (y + j) * p->width + x, p->screen + (y + j) * p->width + x, (size_t) w * sizeof(*to));
+		}
+	}
+	return NATIVE_OK;
+}
+
 #define GRAPHICS "javax/microedition/lcdui/Graphics."
 const struct NativeName graphicsNatives[] = {
 	{ GRAPHICS "fill(IIII)V", fillRect },
@@ -690,5 +706,6 @@ const struct NativeName graphicsNatives[] = {
 	{ "javax/microedition/lcdui/Font.baseline(I)I", fontBaselineOf },
 	{ "javax/microedition/lcdui/Image.decode([BII[I)[I", decode },
 	{ "arq/Phone.flush([IIIIIIIII)V", flush },
+	{ "arq/Phone.keep([IIIII)V", keepScreen },
 	{ NULL, NULL },
 };
