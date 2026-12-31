@@ -1350,9 +1350,11 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 			if (order[l] == LAYOUT_LG && !lg) {
 				continue;
 			}
+			uint64_t sums[3];
 			bool did[3];
 			for (int k = 0; k < 3; k++) {
-				did[k] = answer(phone, state, size, order[l], 1u << keys[k]) != still;
+				sums[k] = answer(phone, state, size, order[l], 1u << keys[k]);
+				did[k] = sums[k] != still;
 			}
 			bool const soft = did[0] || did[1];
 			int const all = did[0] + did[1] + did[2];
@@ -1362,10 +1364,21 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 				known = soft && all > 1;
 			} else {
 				known = soft && (all > most || (!common && order[l] != LAYOUT_SIEMENS)) && (did[2] || order[l] != LAYOUT_SIEMENS);
+				// (Where LG's do something too, in a game that isn't for LG's, any key that it doesn't know does)
+				known = known && (lg || answer(phone, state, size, LAYOUT_LG, 1u << KEY_SOFT_LEFT) == still);
 				found = known ? order[l] : found;
+				// (All three doing the same may only be a loading picture whose time they shift: it holds unless the
+				// common ones turn out to do something later)
+				if (known && !common && did[2] && sums[0] == sums[1] && sums[1] == sums[2]) {
+					known = false;
+					break;
+				}
 			}
 		}
-		known |= common;
+		if (common && !known) {
+			known = true;
+			found = LAYOUT_COMMON;
+		}
 		phoneLoad(phone, state, size);
 	}
 	free(state);
