@@ -495,7 +495,8 @@ static bool readAu(const uint8_t* data, size_t size, struct Tune* tune) {
 
 struct Part { int channel, volume, expression, shift, program, bank; bool rhythm; };
 
-struct Voices { int count; struct { int bank, program, key; uint8_t data[FM_BYTES]; } of[MOST_FM]; };
+// (A phrase's tune numbers its instruments from 0; those that are the phone's own have their number there in `named`)
+struct Voices { int count, names; uint8_t named[16]; struct { int bank, program, key; uint8_t data[FM_BYTES]; } of[MOST_FM]; };
 
 // The number of the voice for a bank and program (and key, of drums), from 1; 0 when the file has none
 static int smafVoice(const struct Voices* v, int bank, int program, int key) {
@@ -708,7 +709,7 @@ static void smafTrack(struct Writer* w, const uint8_t* head, struct Track t, con
 			}
 			if (!p->rhythm && p->channel < 16) {
 				if (kind == 0) {
-					put(w, now, 0xC0 | p->channel, value, 0);
+					put(w, now, 0xC0 | p->channel, value < voices->names ? voices->named[value] : value, 0);
 				} else if (kind == 7 || kind == 10 || kind == 11) {
 					put(w, now, 0xB0 | p->channel, kind, value);
 				}
@@ -792,6 +793,42 @@ static void smafMobileTrack(struct Writer* w, const uint8_t* head, struct Track 
 	*end = last > *end ? last : *end;
 }
 
+// A phrase: a short tune by itself, of the first kind, with its instruments listed before it. Its first two bytes were 1 and 20
+// in every one seen, the second taken to be the time's unit in ms
+static void smafPhrase(struct Writer* w, const uint8_t* at, size_t length, struct Voices* voices, uint64_t* end) {
+	static const uint8_t head[6] = { 0, 0, 0x11, 0x11, 0, 0 };
+	size_t notes = 0, listed = 0;
+	if (length < 2 || at[0] != 1 || at[1] != 20) {
+		return;
+	}
+	const uint8_t* const last = at + length;
+	const uint8_t* const sequence = smafChunk(at + 2, last, "SEQU", &notes), * voice = smafChunk(at + 2, last, "VOIC", &listed);
+	for (const uint8_t* const over = voice + (voice ? listed : 0); voice && over - voice >= 8 && voices->names < 16; voices->names++) {
+		size_t const says = big(voice + 4, 4), has = says < (size_t) (over - voice - 8) ? says : (size_t) (over - voice - 8);
+		const uint8_t* const m = voice + 8;
+		voices->named[voices->names] = (uint8_t) voices->names;
+		if (!memcmp(voice, "DEVO", 4) && has) {
+			voices->named[voices->names] = m[0] & 127;
+		} else if (!memcmp(voice, "EXVO", 4) && has > 3 && m[0] == 0xFF && m[1] == 0xF0 && m[2] <= has - 3 && voices->count < MOST_FM) {
+			int const before = voices->count;
+			if (m[2] >= 33 && m[3] == 0x43 && m[4] == 4 && m[5] == 1) {   // (as the later chips' voices, but with whole bytes)
+				memcpy(voices->of[voices->count++].data, m + 6, 30);
+			} else {
+				smafMessage(voices, m + 3, m[2]);
+			}
+			if (voices->count > before) {
+				voices->of[before].bank = voices->of[before].key = 0;
+				voices->of[before].program = voices->names;
+			}
+		}
+		voice += 8 + has;
+	}
+	if (sequence) {
+		int channels = 0;
+		smafTrack(w, head, (struct Track) { sequence, sequence + notes, 0, 0 }, voices, &channels, end);
+	}
+}
+
 static bool smafRecording(const uint8_t* at, const uint8_t* end, struct Tune* tune) {
 	static const uint16_t rates[5] = { 4000, 8000, 11025, 22050, 44100 };
 	static const uint8_t scales[8] = { 57, 57, 57, 57, 77, 102, 128, 153 };
@@ -869,6 +906,13 @@ static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 			} else {
 				smafTrack(&w, at, track, voices, &channels, &end);
 			}
+		}
+	}
+	if (!w.count) {
+		const uint8_t* const phrase = smafChunk(data + 8, all, "MMMG", &length);
+		if (phrase) {
+			voices->count = 0;
+			smafPhrase(&w, phrase, length, voices, &end);
 		}
 	}
 	if (w.count) {
