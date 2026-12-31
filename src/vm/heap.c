@@ -322,3 +322,14 @@ void collect(struct Vm* vm) {
 	s->collections++;
 	s->left -= (int32_t) (inUse >> 6);
 }
+
+// Some games ask for it with every frame. There's nothing to win when little has been made since the last time
+void collectAsked(struct Vm* vm) {
+	struct VmState* const s = vm->s;
+	uint32_t const eighth = s->heapSize / 8, then = s->collectAt > 2 * eighth ? s->collectAt / 2 : s->collectAt - eighth;   // (as collectNext has it)
+	if (!s->collections || s->inUse - then >= s->heapSize / 128) {
+		collect(vm);
+	} else {
+		s->left -= (int32_t) (s->inUse >> 6);   // (the phone's time it takes, as it'd be otherwise)
+	}
+}

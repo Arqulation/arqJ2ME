@@ -48,6 +48,7 @@ uint8_t* arrayData(const struct Vm* vm, Ref array, uint32_t* length);
 Ref newObject(struct Vm* vm, const struct Class* c);
 Ref newArray(struct Vm* vm, uint32_t type, int32_t length);
 void collect(struct Vm* vm);
+void collectAsked(struct Vm* vm);
 uint32_t freeMemory(const struct Vm* vm);
 void heapReset(struct Vm* vm);
 
