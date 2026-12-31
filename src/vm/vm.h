@@ -232,6 +232,7 @@ struct Vm {
 	void* printUser;
 	void (*print)(void* user, const char* text, size_t length);   // System.out and System.err
 	const struct Class* threw;  // the exception the machine made last
+	bool noneBlocked;           // no thread waits for a lock, for sure
 	int told;                   // how many exceptions the program has had printed
 	void (*log)(void* user, const char* text);                    // what went wrong, a line at a time
 	const struct NativeName* natives[12];

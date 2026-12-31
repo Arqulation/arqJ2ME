@@ -218,6 +218,7 @@ bool vmLoad(struct Vm* vm, const void* data, size_t size) {
 		s.heapTop > s.heapSize || s.heapLow > s.heapSize) {
 		return false;
 	}
+	vm->noneBlocked = false;
 	size_t const stacks = (size_t) ((uint8_t*) vm->stacks - to);
 	for (int i = 0; i < VM_THREADS; i++) {
 		if (s.threads[i].state != THREAD_FREE &&

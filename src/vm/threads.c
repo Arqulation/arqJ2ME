@@ -91,6 +91,10 @@ bool lockObject(struct Vm* vm, Ref object) { return takeLock(vm, object, vm->s->
 // for whoever comes first, a thread that lets go of it and takes it again in one turn would keep the others out for good, as
 // a game that always paints did the thread that brings its keys
 static void lockIsFree(struct Vm* vm, Ref object) {
+	bool any = false;
+	if (vm->noneBlocked) {
+		return;
+	}
 	for (int n = 1; n < VM_THREADS; n++) {
 		int const i = (vm->s->current + n) % VM_THREADS;
 		struct Thread* const t = &vm->s->threads[i];
@@ -99,7 +103,9 @@ static void lockIsFree(struct Vm* vm, Ref object) {
 			put32(vm, object + 4, (uint32_t) (i + 1));
 			return;
 		}
+		any |= t->state == THREAD_BLOCKED;
 	}
+	vm->noneBlocked = !any;
 }
 
 bool unlockObject(struct Vm* vm, Ref object) {
@@ -118,6 +124,7 @@ bool unlockObject(struct Vm* vm, Ref object) {
 void blockOn(struct Vm* vm, Ref object) {
 	struct Thread* const t = currentThread(vm);
 	t->state = THREAD_BLOCKED;
+	vm->noneBlocked = false;
 	t->on = object;
 }
 
@@ -189,6 +196,7 @@ static bool nextThread(struct Vm* vm) {
 		}
 		if (t->retake) {
 			if (!takeLock(vm, t->on, i, t->retake)) {
+				vm->noneBlocked = false;
 				t->state = THREAD_BLOCKED;
 				continue;
 			}
