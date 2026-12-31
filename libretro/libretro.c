@@ -46,8 +46,9 @@ static int keyboardButton = -1;   // opens the one on the screen, -1 for none
 static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_screen", "Screen Size", NULL,
 		"The phone's screen, in dots. Games were made for one size, or came in a version for each. Auto finds a game's by trying it out for a moment. Applies when a game is loaded.",
-		NULL, "system", { { "auto", "Auto" }, SIZE(96, 65), SIZE(101, 80), SIZE(120, 160), SIZE(128, 128), SIZE(128, 160), SIZE(132, 176), SIZE(176, 208),
-			SIZE(176, 220), SIZE(208, 208), SIZE(240, 320), SIZE(320, 240), SIZE(240, 400), SIZE(360, 640), SIZE(640, 360), SIZE(480, 800),
+		NULL, "system", { { "auto", "Auto" }, SIZE(96, 65), SIZE(101, 80), SIZE(120, 160), SIZE(128, 128), SIZE(128, 160), SIZE(130, 130), SIZE(132, 176), SIZE(176, 208),
+			SIZE(176, 220), SIZE(220, 176), SIZE(208, 208), SIZE(208, 320), SIZE(240, 320), SIZE(320, 240), SIZE(240, 400), SIZE(400, 240), SIZE(320, 480),
+			SIZE(480, 320), SIZE(360, 640), SIZE(640, 360), SIZE(480, 800), SIZE(800, 480),
 			{ NULL, NULL } }, "auto" },
 	{ "arq_j2me_speed", "Phone Speed", NULL,
 		"How much work the phone does in a frame. Games that run as fast as they can want a slower one, and heavy games a faster one.",
