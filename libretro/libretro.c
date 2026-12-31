@@ -372,7 +372,9 @@ static void updateKeyboard(void) {
 	useKeyboard();
 	if (oskHas()) {
 		bool const toggle = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, (unsigned) keyboardButton) ||
-			(oskTakesPad() && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT));
+			(oskTakesPad() && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT)) ||
+			(told[RETROK_F10 / 32] >> RETROK_F10 % 32 & 1) ||   // (the app's key for R3, which isn't the pad's while it types)
+			(phone->state->typing && input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_F10));
 		oskUpdate(oskButtons(input_state_cb, 0, toggle));
 		oskForEachDown(pressShown);
 	}
