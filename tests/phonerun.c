@@ -15,7 +15,7 @@
 //   -f FRAMES       how many (600)
 //   -b BUDGET       a frame's work (400000)
 //   -k FRAME:KEY,.. keys pressed for six frames each: 0-9 * # u d l r f(ire) a (left soft) b (right soft) c(lear), or
-//                   @X:Y for a touch
+//                   @X:Y for a touch, or @X:Y:X2:Y2 for a swipe
 //   -g FRAME:X:Y,.. the phone tilted from this frame on: what its sensor feels along x and y, in cm/s^2
 //   -d FRAME,..     pictures of these frames, to PREFIX-FRAME.ppm
 //   -o PREFIX
@@ -128,7 +128,13 @@ static struct PhoneInput inputAt(const char* keys, const char* tilts, int frame)
 		}
 		const char* const name = strchr(names, what[1]);
 		if (what[1] == '@') {
-			in.touching = sscanf(what + 2, "%d:%d", &in.touchX, &in.touchY) == 2;
+			int x = 0, y = 0;
+			int const given = sscanf(what + 2, "%d:%d:%d:%d", &in.touchX, &in.touchY, &x, &y);
+			in.touching = given >= 2;
+			if (given == 4) {
+				in.touchX += (x - in.touchX) * (frame - from) / 5;
+				in.touchY += (y - in.touchY) * (frame - from) / 5;
+			}
 		} else if (what[1] && name) {
 			in.keys |= 1u << (name - names);
 		}
