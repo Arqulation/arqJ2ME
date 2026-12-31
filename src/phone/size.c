@@ -1127,13 +1127,42 @@ static bool turnsAway(const struct PhoneConfig* config, int width, int height) {
 		(!standsLate(config, height, width, MOST_LATE, &words, &colors, &painted) ? words == NO_WORDS : painted >= 50) && !dark(config, height, width, 0, &ended, NULL) && !ended;
 }
 
+// Whether a game draws pictures just as big as a bigger phone's screen on this one, in the middle or from the corner on,
+// so that they're cut off: it's for that phone then. (Smaller ones than these are cut off on the right screen too)
+static bool outgrown(const struct Drawn* d, int* width, int* height) {
+	static const int bigger[][2] = { { 208, 320 }, { 240, 320 }, { 240, 400 }, { 320, 480 }, { 480, 320 }, { 360, 640 }, { 640, 360 }, { 480, 800 }, { 800, 480 } };
+	int const w = *width, h = *height;
+	int most = 5;
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		const struct Placed* const p = &d->pictures[i];
+		int const high = p->width == 480 && p->height == 854 ? 800 : p->height;
+		bool const corner = !p->x && !p->y, middle = abs(2 * p->x + p->width - w) <= 3 && abs(2 * p->y + p->height - h) <= 3;
+		for (size_t k = 0; k < sizeof(bigger) / sizeof(*bigger) && (corner || middle); k++) {
+			if (p->count > most && p->width == bigger[k][0] && high == bigger[k][1] && p->width >= w && high >= h && (p->width > w || high > h)) {
+				most = p->count;
+				*width = p->width;
+				*height = high;
+			}
+		}
+	}
+	return *width != w || *height != h;
+}
+
 static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = found(config, width, height);
 	bool ended;
-	struct Drawn* const drawn = *width > *height ? calloc(1, sizeof(*drawn)) : NULL;
+	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	bool const blank = dark(config, *width, *height, 0, &ended, drawn);
-	bool const side = !blank && !ended && drawn && drawn->onSide >= 40 && drawn->onSide > 4 * drawn->upright;
+	bool const side = *width > *height && !blank && !ended && drawn && drawn->onSide >= 40 && drawn->onSide > 4 * drawn->upright;
+	int w = *width, h = *height;
+	bool const cut = !blank && !ended && !side && drawn && outgrown(drawn, &w, &h);
 	free(drawn);
+	bool over = false;
+	if (cut && !dark(config, w, h, 0, &over, NULL) && !over) {
+		*width = w;
+		*height = h;
+		return true;
+	}
 	// (Its wide pictures don't tell the size of a tall screen that's held sideways. It's for one if it also draws on the
 	// part of it that the wide one doesn't have; others leave that empty)
 	bool stopped = false;
@@ -1163,7 +1192,7 @@ static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 	// bigger comes first, as a picture that's cut off is worse than one with room around it. Not a wide one when the game
 	// says it's for an upright phone: it can have a sign there, with no words, to turn it back)
 	static const int others[][2] = { { 240, 320 }, { 176, 208 }, { 128, 160 }, { 640, 360 }, { 480, 800 }, { 360, 640 }, { 320, 240 } };
-	int second = -1, w, h;
+	int second = -1;
 	bool turned = false, upright = false;
 	stated(config->package, &w, &h, &turned, &upright);
 	for (int i = 0; i < (int) (sizeof(others) / sizeof(*others)); i++) {
@@ -1246,7 +1275,7 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
 	enum KeyLayout found = LAYOUT_COMMON;
-	bool told = false, motorola = false, nokia = false;
+	bool told = false, motorola = false, nokia = false, only[KEY_LAYOUTS] = { false };
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return found;
 	}
@@ -1262,7 +1291,7 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 			for (size_t at = 0; at + 3 <= size && !*lg; at++) {
 				*lg = !memcmp(d + at, pushed, 3);
 			}
-			bool six = false, seven = false, positive = false;
+			bool six = false, seven = false, positive = false, pair[KEY_LAYOUTS][2] = { { false } };
 			for (size_t at = 0; at + 2 <= size; at++) {
 				// (As a case in a switch, or pushed. Motorola's -21 and -22 can be turned positive first, but 21 and 22 can
 				// be anything in a class that doesn't read keys)
@@ -1272,6 +1301,18 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 				seven |= code == -7;
 				motorola |= code == -21 || code == -22;
 				positive |= code == 21 || code == 22;
+				pair[LAYOUT_MOTOROLA][0] |= code == -21;
+				pair[LAYOUT_MOTOROLA][1] |= code == -22;
+				// (Siemens' right soft key and fire: the left one's -1 is in most classes)
+				pair[LAYOUT_SIEMENS][0] |= code == -4;
+				pair[LAYOUT_SIEMENS][1] |= code == -26;
+				int const wide = at + 4 <= size && d[at] == 0xFF && d[at + 1] == 0xFF && d[at + 2] == 0xFF ? d[at + 3] :
+					at + 3 <= size && d[at] == 0x11 && d[at + 1] == 0xFF ? d[at + 2] : 0;
+				pair[LAYOUT_LG][0] |= wide == 0x36;   // (-202)
+				pair[LAYOUT_LG][1] |= wide == 0x35;   // (-203)
+			}
+			for (int l = 0; l < KEY_LAYOUTS; l++) {
+				only[l] |= pair[l][0] && pair[l][1];
 			}
 			told |= six && seven;
 			motorola |= six && seven && positive;
@@ -1291,6 +1332,10 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 	mz_zip_reader_end(&zip);
 	// (With Nokia's as well they don't tell: it's asked for by name, or used only on a phone that has it)
 	*others = told && !motorola;
+	// Codes of one maker's only, and none of the common ones: they can't be for another's phones
+	if (found == LAYOUT_COMMON && !told && only[LAYOUT_MOTOROLA] + only[LAYOUT_SIEMENS] + only[LAYOUT_LG] == 1) {
+		found = only[LAYOUT_MOTOROLA] ? LAYOUT_MOTOROLA : only[LAYOUT_SIEMENS] ? LAYOUT_SIEMENS : LAYOUT_LG;
+	}
 	return nokia ? LAYOUT_COMMON : found;
 }
 
