@@ -46,6 +46,11 @@ public class Image {
         return image.pixels;
     }
 
+    // (Siemens' phones had theirs in this class too)
+    public static Image createImageFromBitmap(byte[] data, int width, int height) {
+        return com.siemens.mp.ui.Image.createImageFromBitmap(data, width, height);
+    }
+
     public static Image createImage(int width, int height) {
         return make(width, height, -1);
     }
