@@ -557,38 +557,42 @@ void phoneTrialsStop(bool stop) {
 }
 
 enum { HELPERS = 3, MOST_LATE = 8 };
+struct Job { enum Trial trial; int width, height, more; };
 static struct Ahead {
 	struct PhoneConfig config;
 	pthread_t threads[HELPERS];
-	int count, next;
-	struct { enum Trial trial; int width, height, more; } jobs[8];
-	int made;
+	int count, next, made;
+	struct Job jobs[64];
 } helpers;
 
 static void* helper(void* unused);
 
-// The questions that mostly follow once a size seems right, to whoever's free
-static void lookAhead(const struct PhoneConfig* config, int w, int h) {
-	if (helpers.count) {
-		return;
+// Questions that are likely to follow, to whoever's free: from the likeliest on
+static void makeAhead(const struct PhoneConfig* config, const struct Job* jobs, int count) {
+	pthread_mutex_lock(&trialsLock);
+	if (!helpers.count) {
+		helpers.config = *config;
+		helpers.config.print = NULL;
+		helpers.config.log = NULL;
+		helpers.next = helpers.made = 0;
 	}
-	helpers.config = *config;
-	helpers.config.print = NULL;
-	helpers.config.log = NULL;
-	helpers.next = helpers.made = 0;
-	struct { enum Trial trial; int width, height, more; } const jobs[] = {
-		{ MAKER, w, h, 0 }, { STANDS, w, h, 0 }, { DARK, w, h, 0 }, { STANDS, w, h, MOST_LATE }, { STANDS, h, w, 0 },
-	};
-	for (size_t i = 0; i < sizeof(jobs) / sizeof(*jobs); i++) {
-		helpers.jobs[helpers.made].trial = jobs[i].trial;
-		helpers.jobs[helpers.made].width = jobs[i].width;
-		helpers.jobs[helpers.made].height = jobs[i].height;
-		helpers.jobs[helpers.made++].more = jobs[i].more;
+	for (int i = 0; i < count && helpers.made < (int) (sizeof(helpers.jobs) / sizeof(*helpers.jobs)); i++) {
+		helpers.jobs[helpers.made++] = jobs[i];
 	}
+	pthread_cond_broadcast(&trialEnds);
+	pthread_mutex_unlock(&trialsLock);
 	long const cores = sysconf(_SC_NPROCESSORS_ONLN);
 	while (helpers.count < HELPERS && helpers.count + 1 < cores && !pthread_create(&helpers.threads[helpers.count], NULL, helper, NULL)) {
 		helpers.count++;
 	}
+}
+
+// What mostly follows once a size seems right
+static void lookAhead(const struct PhoneConfig* config, int w, int h) {
+	struct Job const jobs[] = {
+		{ MAKER, w, h, 0 }, { STANDS, w, h, 0 }, { DARK, w, h, 0 }, { STANDS, w, h, MOST_LATE }, { STANDS, h, w, 0 },
+	};
+	makeAhead(config, jobs, sizeof(jobs) / sizeof(*jobs));
 }
 
 static void endHelpers(int width, int height) {
@@ -596,6 +600,7 @@ static void endHelpers(int width, int height) {
 	enough = true;
 	foundWidth = width;
 	foundHeight = height;
+	pthread_cond_broadcast(&trialEnds);
 	pthread_mutex_unlock(&trialsLock);
 	while (helpers.count) {
 		pthread_join(helpers.threads[--helpers.count], NULL);
@@ -1140,6 +1145,14 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
 	if (stood && (best < 0 || w != h || (few && words == BARE_WORDS)) && (few ? words >= WORDS : words != NOTHING)) {
 		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { 208, 208 }, { h, w } };
+		struct Job jobs[sizeof(tries) / sizeof(*tries)];
+		int count = 0;
+		for (size_t i = best < 0; i < (few && !boxed ? sizeof(tries) / sizeof(*tries) : 0); i++) {
+			if ((tries[i][0] != w || tries[i][1] != h) && (i <= 2 || i == 9 || words == BARE_WORDS) && !(upright && tries[i][0] > tries[i][1])) {
+				jobs[count++] = (struct Job) { STANDS, tries[i][0], tries[i][1], 0 };
+			}
+		}
+		makeAhead(config, jobs, count);
 		for (size_t i = best < 0; i < (few && !boxed ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
 			bool const common = i > 2 && i < 9;
 			if (upright && tries[i][0] > tries[i][1]) {
@@ -1286,6 +1299,12 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	// (On the trial's screen it asked to be turned: any it doesn't say so on will do, if it does on what was found)
 	if (turn && (known || told ? asks(config, *width, *height) : asks(config, WIDE, HIGH))) {
 		int const tries[][2] = { { *height, *width }, { 640, 360 }, { 320, 240 }, { 400, 240 }, { 240, 320 }, { 360, 640 }, { 176, 208 }, { 208, 208 } };
+		struct Job jobs[sizeof(tries) / sizeof(*tries)];
+		int count = 0;
+		for (size_t i = known || told ? 0 : 1; i < sizeof(tries) / sizeof(*tries); i++) {
+			jobs[count++] = (struct Job) { ASKS, tries[i][0], tries[i][1], 0 };
+		}
+		makeAhead(config, jobs, count);
 		for (size_t i = known || told ? 0 : 1; i < sizeof(tries) / sizeof(*tries); i++) {
 			if (!asks(config, tries[i][0], tries[i][1])) {
 				*width = tries[i][0];
@@ -1428,6 +1447,14 @@ static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 	int second = -1;
 	bool turned = false, upright = false;
 	stated(config->package, &w, &h, &turned, &upright);
+	struct Job jobs[sizeof(others) / sizeof(*others)];
+	int count = 0;
+	for (int i = 0; i < (int) (sizeof(others) / sizeof(*others)); i++) {
+		if (!upright || others[i][0] <= others[i][1]) {
+			jobs[count++] = (struct Job) { DARK, others[i][0], others[i][1], 0 };
+		}
+	}
+	makeAhead(config, jobs, count);
 	for (int i = 0; i < (int) (sizeof(others) / sizeof(*others)); i++) {
 		if ((others[i][0] == *width && others[i][1] == *height) || (upright && others[i][0] > others[i][1]) || dark(config, others[i][0], others[i][1], 0, &ended, NULL)) {
 			continue;
@@ -1563,9 +1590,11 @@ static bool sizeFound(const struct PhoneConfig* config, int* width, int* height)
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	forgetTrials(0);
 	sizing = true;
+	picturesHold(true);   // (from one trial to the next)
 	bool const known = sizeFound(config, width, height);
 	endHelpers(*width, *height);
 	sizing = false;
+	picturesHold(false);
 	forgetTrials(jarSum(config));
 	return known;
 }
@@ -1764,24 +1793,29 @@ static void* helper(void* unused) {
 	helping = true;
 	for (;;) {
 		pthread_mutex_lock(&trialsLock);
-		int const n = helpers.next < helpers.made ? helpers.next++ : -1;
+		while (helpers.next == helpers.made && !enough) {
+			pthread_cond_wait(&trialEnds, &trialsLock);
+		}
 		bool const over = enough;
+		struct PhoneConfig config = helpers.config;
+		struct Job const job = helpers.jobs[over ? 0 : helpers.next++];
 		pthread_mutex_unlock(&trialsLock);
-		if (n < 0 || over) {
+		if (over) {
 			return NULL;
 		}
-		struct PhoneConfig config = helpers.config;
-		config.width = helpers.jobs[n].width;
-		config.height = helpers.jobs[n].height;
+		config.width = job.width;
+		config.height = job.height;
 		enum Words words;
 		int colors, painted;
 		bool ended;
-		if (helpers.jobs[n].trial == MAKER) {
+		if (job.trial == MAKER) {
 			phoneMaker(&config);
-		} else if (helpers.jobs[n].trial == DARK) {
+		} else if (job.trial == ASKS) {
+			asks(&config, config.width, config.height);
+		} else if (job.trial == DARK) {
 			dark(&config, config.width, config.height, 0, &ended, NULL);
 		} else {
-			standsLate(&config, config.width, config.height, helpers.jobs[n].more, &words, &colors, &painted);
+			standsLate(&config, config.width, config.height, job.more, &words, &colors, &painted);
 		}
 	}
 }

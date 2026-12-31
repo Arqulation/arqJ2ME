@@ -664,28 +664,21 @@ NATIVE(decode) {
 	const uint8_t* const data = arrayData(vm, REF(0), &length);
 	uint32_t const from = (uint32_t) args[1], count = (uint32_t) args[2];
 	int32_t* const about = (int32_t*) (void*) arrayData(vm, REF(3), &room);
-	int width = 0, height = 0;
-	bool alpha = false;
-	uint32_t* pixels = NULL;
-	if (from <= length && count <= length - from && room >= 3) {
-		pixels = phonePng(data + from, count, &width, &height, &alpha);
-		pixels = pixels ? pixels : phoneJpeg(data + from, count, &width, &height);
-		pixels = pixels ? pixels : phoneGif(data + from, count, &width, &height, &alpha);
-		pixels = pixels ? pixels : phoneBmp(data + from, count, &width, &height);
-	}
+	const struct Seen* const picture = from <= length && count <= length - from && room >= 3 ? pictureSeen(data + from, count) : NULL;
 	args[0] = 0;
-	if (!pixels) {
+	if (!picture) {
 		return NATIVE_OK;
 	}
-	about[0] = width;
-	about[1] = height;
-	about[2] = alpha;
-	Ref const made = newArray(vm, TYPE(T_INT, 1), width * height);
+	about[0] = picture->width;
+	about[1] = picture->height;
+	about[2] = picture->alpha;
+	int64_t const pixels = (int64_t) picture->width * picture->height;
+	Ref const made = newArray(vm, TYPE(T_INT, 1), (int32_t) pixels);
 	if (made) {
-		memcpy(arrayData(vm, made, &length), pixels, (size_t) width * (size_t) height * sizeof(*pixels));
-		payDrawing(vm, 16ll * width * height);
+		memcpy(arrayData(vm, made, &length), picture->pixels, (size_t) pixels * sizeof(*picture->pixels));
+		payDrawing(vm, 16 * pixels);
 	}
-	free(pixels);
+	pictureDone(picture);
 	args[0] = (int32_t) made;
 	return made ? NATIVE_OK : NATIVE_THROW;
 }

@@ -256,6 +256,7 @@ struct Phone* phoneOpen(const struct PhoneConfig* config, char* error, size_t er
 	if (!phone) {
 		return NULL;
 	}
+	picturesHold(true);
 	// A phone game's MIDlet, or a program with a main (which is how the tests run)
 	char main[256];
 	if (packageAttribute(config->package, "MIDlet-1", main, sizeof(main)) || !packageAttribute(config->package, "Main-Class", main, sizeof(main))) {
@@ -333,6 +334,7 @@ bool phoneReset(struct Phone* phone, const struct PhoneConfig* config) {
 
 void phoneClose(struct Phone* phone) {
 	if (phone) {
+		picturesHold(false);
 		vmClose(phone->vm);
 		fontsClose(phone->fonts);
 		free(phone);

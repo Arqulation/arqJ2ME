@@ -212,5 +212,11 @@ uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height);
 uint32_t* phoneBmp(const uint8_t* data, size_t size, int* width, int* height);
 uint32_t* phoneGif(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
 uint32_t* phonePng(const uint8_t* data, size_t size, int* width, int* height, bool* alpha);
+// A picture file of any of these kinds, kept for when it's asked for again (seen.c); NULL when it isn't one. pictureDone
+// lets go of it. They're kept as long as somebody holds: every phone that's open does.
+struct Seen { uint32_t* pixels; int width, height; bool alpha, alone; uint8_t* data; size_t size; uint32_t sum, turn; int users; };
+const struct Seen* pictureSeen(const uint8_t* data, size_t size);
+void pictureDone(const struct Seen* picture);
+void picturesHold(bool more);
 
 #endif
