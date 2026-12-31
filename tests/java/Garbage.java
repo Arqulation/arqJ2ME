@@ -53,6 +53,8 @@ public class Garbage {
         Object strong = new Object();
         WeakReference held = new WeakReference(strong);
         WeakReference loose = new WeakReference(new int[100]);
+        byte[] much = new byte[400000];   // (a collection that's asked for is skipped when there's little to win)
+        much = null;
         for (int i = 0; i < 40; i++) {
             new Object();   // (the last few made are never taken)
         }
