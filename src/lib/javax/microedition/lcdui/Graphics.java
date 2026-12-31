@@ -26,8 +26,10 @@ public class Graphics implements DirectGraphics {
     private int y0;
     private int x1;
     private int y1;
-    private int tx;
+    private int tx;          // where 0, 0 is in the picture: the part's corner, and what's been translated
     private int ty;
+    private int cornerX;     // the part's corner alone, which a game isn't told of: to it, what it paints starts at 0, 0
+    private int cornerY;
     private int color = 0xff000000;
     private int dotted;
 
@@ -58,8 +60,8 @@ public class Graphics implements DirectGraphics {
         Graphics g = new Graphics(pixels, width, height);
         g.setClip(x, y, w, h);
         g.limit();
-        g.tx = ox;
-        g.ty = oy;
+        g.tx = g.cornerX = ox;
+        g.ty = g.cornerY = oy;
         return g;
     }
 
@@ -77,11 +79,11 @@ public class Graphics implements DirectGraphics {
     }
 
     public int getTranslateX() {
-        return tx;
+        return tx - cornerX;
     }
 
     public int getTranslateY() {
-        return ty;
+        return ty - cornerY;
     }
 
     public int getColor() {
