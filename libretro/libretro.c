@@ -818,6 +818,8 @@ static void remember(const char* name, int w, int h, int keys) {
 	}
 	FILE* f = openFound(at, "r");
 	bool const more = f && !fseek(f, 0, SEEK_END) && ftell(f) < 1 << 18;
+	// (The last line can have been cut off, when the power went: the next one doesn't go on from there)
+	bool const whole = more && !fseek(f, -1, SEEK_END) && fgetc(f) == '\n';
 	if (f) {
 		fclose(f);
 	}
@@ -826,7 +828,7 @@ static void remember(const char* name, int w, int h, int keys) {
 		if (!more) {
 			fprintf(f, "arqJ2ME screens %d\n", FOUND_BY);
 		}
-		fprintf(f, "%s %dx%d %d\n", name, w, h, keys);
+		fprintf(f, "%s%s %dx%d %d\n", !more || whole ? "" : "\n", name, w, h, keys);
 		fclose(f);
 	}
 }

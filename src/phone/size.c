@@ -260,6 +260,16 @@ static int within(const struct Drawn* d) {
 	return -1;
 }
 
+// Whether it's one of many that cover the screen side by side: how big those are says nothing about the screen
+static bool tiled(const struct Placed* list, const struct Placed* p) {
+	int beside = 0;
+	for (int i = 0; i < DRAWN_PICTURES; i++) {
+		beside += list[i].count && list[i].width == p->width && list[i].height == p->height && list[i].y == p->y &&
+			(list[i].x == p->x + p->width || list[i].x == p->x + 2 * p->width);
+	}
+	return beside == 2 && !p->x;
+}
+
 // The size with its top left corner, were it in the middle of the big screen, where the game puts a picture as wide
 // as it. Or the one a picture or a filled box is just as big as, in the corner or the middle
 static int placed(const struct Drawn* d, bool fits) {
@@ -268,6 +278,9 @@ static int placed(const struct Drawn* d, bool fits) {
 	for (int i = 0; i < 2 * DRAWN_PICTURES; i++) {
 		const struct Placed* const p = i < DRAWN_PICTURES ? &d->pictures[i] : &d->fills[i - DRAWN_PICTURES];
 		int const x = 2 * p->x + p->width - WIDE, y = 2 * p->y + p->height - HIGH;
+		if (tiled(i < DRAWN_PICTURES ? d->pictures : d->fills, p)) {
+			continue;
+		}
 		for (int k = 0; p->count && k < SIZES; k++) {
 			int const w = sizes[k].width, h = sizes[k].height;
 			bool const above = i < DRAWN_PICTURES && p->width == w && !x && 2 * p->y + h == HIGH && p->height >= h;
@@ -444,6 +457,37 @@ static int pictured(const struct Package* package, bool solid, bool turned, bool
 	return best;
 }
 
+// Whether the game drew one of its pictures whole that doesn't fit this screen at all: it's not for one as small as that
+static bool tooSmall(const struct Package* package, const struct Drawn* d, int width, int height) {
+	for (int k = 0; k < DRAWN_PICTURES; k++) {   // (it also drew one as big as this screen, which says more)
+		if (d->pictures[k].count > 5 && exactly(&d->pictures[k], width, height)) {
+			return false;
+		}
+	}
+	mz_zip_archive zip = { 0 };
+	bool is = false;
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return false;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && !is; i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size < 33 || about.m_uncomp_size > 1 << 20) {
+			continue;
+		}
+		uint8_t* const data = malloc((size_t) about.m_uncomp_size);
+		int w, h;
+		if (data && mz_zip_reader_extract_to_mem(&zip, i, data, (size_t) about.m_uncomp_size, 0) && measure(data, (size_t) about.m_uncomp_size, &w, &h) &&
+				w > width + width / 4 && h > height / 2) {
+			for (int k = 0; k < DRAWN_PICTURES; k++) {
+				is |= d->pictures[k].count > 5 && d->pictures[k].width == w && d->pictures[k].height == h && !tiled(d->pictures, &d->pictures[k]);
+			}
+		}
+		free(data);
+	}
+	mz_zip_reader_end(&zip);
+	return is;
+}
+
 // Past the questions games start with: the left soft key, then fire now and again
 static uint32_t trialKeys(int frame) {
 	return frame >= 200 && frame < 206 ? 1u << KEY_SOFT_LEFT : frame >= 300 && frame % 50 < 6 ? 1u << KEY_FIRE : 0;
@@ -559,12 +603,13 @@ void phoneTrialsStop(bool stop) {
 	}
 }
 
-enum { HELPERS = 3, MOST_LATE = 8 };
+// All that's made ahead at the same time may take this many MB together: with what the asking thread takes, it's under 300
+enum { HELPERS = 3, MOST_LATE = 8, MOST_TAKEN = 230 };
 struct Job { enum Trial trial; int width, height, more; };
 static struct Ahead {
 	struct PhoneConfig config;
 	pthread_t threads[HELPERS];
-	int count, next, made;
+	int count, next, made, taken;
 	struct Job jobs[64];
 } helpers;
 
@@ -577,7 +622,7 @@ static void makeAhead(const struct PhoneConfig* config, const struct Job* jobs, 
 		helpers.config = *config;
 		helpers.config.print = NULL;
 		helpers.config.log = NULL;
-		helpers.next = helpers.made = 0;
+		helpers.next = helpers.made = helpers.taken = 0;
 	}
 	for (int i = 0; i < count && helpers.made < (int) (sizeof(helpers.jobs) / sizeof(*helpers.jobs)); i++) {
 		helpers.jobs[helpers.made++] = jobs[i];
@@ -1066,6 +1111,15 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 			wide |= corner || turned;
 		}
 	}
+	for (int i = 0; best < 0 && drawn && i < DRAWN_PICTURES; i++) {   // (few phones had this one, but nothing else is as big)
+		const struct Placed* const p = &drawn->pictures[i];
+		if (p->count > 5 && exactly(p, 208, 320) && ((!p->x && !p->y) || (p->x == (WIDE - 208) / 2 && p->y == (HIGH - 320) / 2))) {
+			free(drawn);
+			*width = 208;
+			*height = 320;
+			return true;
+		}
+	}
 	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
 	best = best < 0 && drawn ? between(drawn) : best;
 	best = best < 0 && drawn ? placed(drawn, fits) : best;
@@ -1087,17 +1141,22 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		}
 	}
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
-	free(drawn);
 	if (best < 0 && corner && !fits) {
+		free(drawn);
 		*width = 400;
 		*height = 240;
 		return true;
 	}
 	if (best < 0 && soldFor(config->package, width, height)) {
+		free(drawn);
 		return true;
 	}
 	bool big = false;
-	best = best < 0 && !fits ? pictured(config->package, solid, turned, &big, &wide) : best;
+	if (best < 0 && !fits) {
+		best = pictured(config->package, solid, turned, &big, &wide);
+		best = best >= 0 && sizes[best].width < 240 && drawn && tooSmall(config->package, drawn, sizes[best].width, sizes[best].height) ? -1 : best;
+	}
+	free(drawn);
 	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
 	int const looked = best;
 	if (best < 0 || best != begun) {
@@ -1835,17 +1894,25 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 	return did == LAYOUT_COMMON ? pair : did;
 }
 
+// What a phone takes for this at most, in MB: its heap, a second one where it goes back to what it was, and its program
+static int taking(const struct Job* job) {
+	int const heap = (int) (helpers.config.heapSize >> 20) << (job->width * job->height >= 320 * 480);
+	return heap * (job->trial == MAKER ? 2 : 1) + heap / 4 + 8;
+}
+
 static void* helper(void* unused) {
 	(void) unused;
 	helping = true;
 	for (;;) {
 		pthread_mutex_lock(&trialsLock);
-		while (helpers.next == helpers.made && !enough) {
+		while (!enough && (helpers.next == helpers.made || (helpers.taken && helpers.taken + taking(&helpers.jobs[helpers.next]) > MOST_TAKEN))) {
 			pthread_cond_wait(&trialEnds, &trialsLock);
 		}
 		bool const over = enough;
 		struct PhoneConfig config = helpers.config;
 		struct Job const job = helpers.jobs[over ? 0 : helpers.next++];
+		int const takes = taking(&job);
+		helpers.taken += over ? 0 : takes;
 		pthread_mutex_unlock(&trialsLock);
 		if (over) {
 			return NULL;
@@ -1864,5 +1931,9 @@ static void* helper(void* unused) {
 		} else {
 			standsLate(&config, config.width, config.height, job.more, &words, &colors, &painted);
 		}
+		pthread_mutex_lock(&trialsLock);
+		helpers.taken -= takes;
+		pthread_cond_broadcast(&trialEnds);
+		pthread_mutex_unlock(&trialsLock);
 	}
 }
