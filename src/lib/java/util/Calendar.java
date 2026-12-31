@@ -87,9 +87,23 @@ public abstract class Calendar {
         change(field, value);
     }
 
-    abstract int field(int field);
+    // For a game's own kind, which has its time and nothing else
+    private Calendar plain() {
+        Calendar c = new Gregorian();
+        c.setTimeZone(getTimeZone());
+        c.setTimeInMillis(getTimeInMillis());
+        return c;
+    }
 
-    abstract void change(int field, int value);
+    int field(int field) {
+        return plain().field(field);
+    }
+
+    void change(int field, int value) {
+        Calendar c = plain();
+        c.change(field, value);
+        setTimeInMillis(c.getTimeInMillis());
+    }
 
     public boolean before(Object when) {
         return when instanceof Calendar && getTimeInMillis() < ((Calendar) when).getTimeInMillis();

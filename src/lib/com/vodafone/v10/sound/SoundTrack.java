@@ -14,6 +14,7 @@ public class SoundTrack {
     private int volume = 100;
     private boolean paused;
     private SoundTrackListener listener;
+    private SoundTrack leader;
 
     SoundTrack() {
     }
@@ -23,11 +24,17 @@ public class SoundTrack {
     }
 
     public synchronized void setSound(Sound s) {
-        stop();
+        end();
         sound = s;
         if (s != null) {
             s.sound.setVolume(volume);
         }
+    }
+
+    // From here on it plays and stops as that one does, null for by itself. Games put a tune's parts on three tracks, and only
+    // play the first
+    public void setSubjectTo(SoundTrack leader) {
+        this.leader = leader == this ? null : leader;
     }
 
     public Sound getSound() {
@@ -47,14 +54,54 @@ public class SoundTrack {
     }
 
     // loop times, without end when it's 0
-    public synchronized void play(int loop) {
+    public void play(int loop) {
+        SoundPlayer all = SoundPlayer.getPlayer();
+        begin(loop);
+        for (int i = 0; i < all.getTrackCount(); i++) {
+            if (all.getTrack(i).leader == this) {
+                all.getTrack(i).begin(loop);
+            }
+        }
+    }
+
+    public void stop() {
+        SoundPlayer all = SoundPlayer.getPlayer();
+        end();
+        for (int i = 0; i < all.getTrackCount(); i++) {
+            if (all.getTrack(i).leader == this) {
+                all.getTrack(i).end();
+            }
+        }
+    }
+
+    public void pause() {
+        SoundPlayer all = SoundPlayer.getPlayer();
+        hold();
+        for (int i = 0; i < all.getTrackCount(); i++) {
+            if (all.getTrack(i).leader == this) {
+                all.getTrack(i).hold();
+            }
+        }
+    }
+
+    public void resume() {
+        SoundPlayer all = SoundPlayer.getPlayer();
+        goOn();
+        for (int i = 0; i < all.getTrackCount(); i++) {
+            if (all.getTrack(i).leader == this) {
+                all.getTrack(i).goOn();
+            }
+        }
+    }
+
+    private synchronized void begin(int loop) {
         if (sound != null) {
-            stop();
+            end();
             sound.sound.start(loop <= 0 ? -1 : loop);
         }
     }
 
-    public synchronized void stop() {
+    private synchronized void end() {
         paused = false;
         if (sound != null) {
             sound.sound.stop();
@@ -62,14 +109,14 @@ public class SoundTrack {
         }
     }
 
-    public synchronized void pause() {
+    private synchronized void hold() {
         if (sound != null && sound.sound.playing()) {
             sound.sound.stop();
             paused = true;
         }
     }
 
-    public synchronized void resume() {
+    private synchronized void goOn() {
         if (sound != null && paused) {
             paused = false;
             sound.sound.start(1);
