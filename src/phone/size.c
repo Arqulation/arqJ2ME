@@ -376,10 +376,12 @@ static bool measure(const uint8_t* d, size_t size, int* width, int* height) {
 // backgrounds more often, so they have to be half as high as well.
 // big: there's one just as wide as the biggest phones', more than a strip
 // solid: it's a game in 3D, where pictures with sides that are powers of two are mostly what its models are painted with
-static int pictured(const struct Package* package, bool solid, bool* big) {
+// turned: it says it's for a turned phone. Two or more of that phone's smaller screen, and none of the bigger one, say more
+// than a wide picture of something else
+static int pictured(const struct Package* package, bool solid, bool turned, bool* big) {
 	static const struct { int width, height; } often[] = { { 128, 160 }, { 176, 208 }, { 240, 320 } };
 	mz_zip_archive zip = { 0 };
-	int best = -1, highest = 0;
+	int best = -1, highest = 0, small = 0, large = 0;
 	bool exact = false, loose = solid, more = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return -1;
@@ -393,6 +395,8 @@ static int pictured(const struct Package* package, bool solid, bool* big) {
 		int w, h;
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
 			bool const png = d[0] == 0x89;
+			small += w == 320 && h == 240;
+			large += w == 640 && h == 360;
 			more |= w >= 140 && h >= 130 && ((w & (w - 1)) || (h & (h - 1)));
 			*big |= w == 480 && h >= 100 && h != 320 && h <= 800;   // (480x320 is one that's turned)
 			for (int k = 0; k < SIZES && !(solid && !(w & (w - 1)) && !(h & (h - 1))); k++) {
@@ -415,6 +419,11 @@ static int pictured(const struct Package* package, bool solid, bool* big) {
 		free(d);
 	}
 	mz_zip_reader_end(&zip);
+	for (int k = 0; turned && small > 1 && !large && k < SIZES; k++) {
+		if (sizes[k].width == 320 && sizes[k].height == 240) {
+			return k;
+		}
+	}
 	if (best >= 0 && !exact && sizes[best].width == 120 && more) {
 		return -1;   // (few phones were that narrow, and there's a picture that wouldn't go on one)
 	}
@@ -772,7 +781,7 @@ static bool asks(const struct PhoneConfig* config, int width, int height) {
 	return turn;
 }
 
-static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure, bool* turn) {
+static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure, bool* turn, uint64_t* shown) {
 	struct PhoneConfig trial = *config;
 	trial.width = WIDE;
 	trial.height = HIGH;
@@ -813,6 +822,10 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	*turn = drawn && drawn->turn;
 	bool const boxed = best >= 0;   // it kept to a screen of this size on a bigger one
 	bool const solid = phone && phone->vm->asked;
+	for (int i = 0; drawn && i < DRAWN_PICTURES; i++) {
+		int const size = drawn->pictures[i].count && !drawn->pictures[i].x && !drawn->pictures[i].y ? sizeOf(drawn->pictures[i].width, drawn->pictures[i].height) : -1;
+		*shown |= size >= 0 ? (uint64_t) 1 << size : 0;
+	}
 	int highest = 0;   // of the pictures it showed for more than a moment
 	for (int i = 0; drawn && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
 		highest = drawn->pictures[i].count > 5 && drawn->pictures[i].height > highest ? drawn->pictures[i].height : highest;
@@ -859,7 +872,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		return true;
 	}
 	bool big = false;
-	best = best < 0 && !fits ? pictured(config->package, solid, &big) : best;
+	best = best < 0 && !fits ? pictured(config->package, solid, turned, &big) : best;
 	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
@@ -994,6 +1007,8 @@ static void packedIn(const struct Package* package, int* width, int* height) {
 	}
 }
 
+static bool dark(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn);
+
 static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	bool turned = false, upright = false;
 	if (stated(config->package, width, height, &turned, &upright)) {
@@ -1001,9 +1016,16 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	}
 	int w, h;
 	bool sure = false, turn = false;
-	bool const known = drawnFor(config, turned, upright, width, height, &sure, &turn), told = answered(config->package, &w, &h);
+	uint64_t shown = 0;   // the sizes it drew a picture of, from the corner on
+	bool const known = drawnFor(config, turned, upright, width, height, &sure, &turn, &shown), told = answered(config->package, &w, &h);
+	int const size = known ? sizeOf(*width, *height) : -1;
 	// (Its answer can have room for a touch screen's keys that this copy doesn't draw)
-	if (told && !(known && (sure || (*width <= w && *height <= h)))) {
+	// (Or be for less than the picture it draws, when that's just as wide. One it only has in a file tells when there's
+	// something of the game below what it answers)
+	bool ended = false;
+	bool const higher = told && known && *width == w && *height > h && ((size >= 0 && (shown >> size & 1)) ||
+		(!dark(config, *width, *height, h, &ended, NULL) && !ended));
+	if (told && !(known && (sure || (*width <= w && *height <= h) || higher))) {
 		*width = w;
 		*height = h;
 	}
