@@ -1118,7 +1118,7 @@ static bool turnsAway(const struct PhoneConfig* config, int width, int height) {
 		(!stands(config, height, width, &words, &colors, &painted) ? words == NO_WORDS : painted >= 50) && !dark(config, height, width, 0, &ended, NULL) && !ended;
 }
 
-bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = found(config, width, height);
 	bool ended;
 	struct Drawn* const drawn = *width > *height ? calloc(1, sizeof(*drawn)) : NULL;
@@ -1171,6 +1171,37 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	if (second >= 0) {
 		*width = others[second][0];
 		*height = others[second][1];
+		return true;
+	}
+	return known;
+}
+
+// How many pictures of just this size it has
+static int picturesOf(const struct Package* package, int width, int height) {
+	mz_zip_archive zip = { 0 };
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return 0;
+	}
+	int count = 0;
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size < 33 || about.m_uncomp_size > 1 << 20) {
+			continue;
+		}
+		uint8_t* const d = malloc((size_t) about.m_uncomp_size);
+		int w, h;
+		count += d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h) && w == width && h == height;
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	return count;
+}
+
+bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+	bool const known = chosen(config, width, height);
+	// (Some wide phones were as high as the commonest, but not as wide)
+	if (*width == 640 && *height == 360 && picturesOf(config->package, 480, 360) > 1 && !picturesOf(config->package, 640, 360)) {
+		*width = 480;
 		return true;
 	}
 	return known;
