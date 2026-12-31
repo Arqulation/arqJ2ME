@@ -417,6 +417,15 @@ static void melodyPart(struct Melody* m, bool inside) {
 	}
 }
 
+// Whether a line starts with this, in capitals or not: some write "Melody:"
+static bool headed(const char* line, size_t length, const char* name) {
+	size_t i = 0;
+	while (name[i] && i < length && (line[i] == name[i] || (name[i] >= 'A' && name[i] <= 'Z' && line[i] == name[i] + 32))) {
+		i++;
+	}
+	return !name[i];
+}
+
 static bool readMelody(const uint8_t* data, size_t size, struct Tune* tune) {
 	struct Melody m = { .beat = 120, .volume = 7 };
 	// (A long line goes on in the next, which starts with a space, or a tab: the melody is put in one first)
@@ -435,18 +444,18 @@ static bool readMelody(const uint8_t* data, size_t size, struct Tune* tune) {
 		if (long_ && (*line == ' ' || *line == '\t') && within) {
 			memcpy(text + length, line + 1, long_ - 1);
 			length += long_ - 1;
-		} else if (long_ >= 7 && !memcmp(line, "MELODY:", 7)) {
+		} else if (headed(line, long_, "MELODY:")) {
 			memcpy(text + length, line + 7, long_ - 7);
 			length += long_ - 7;
 			within = true;
 		} else if (long_) {
 			within = false;
-			if (long_ > 5 && !memcmp(line, "BEAT:", 5)) {
+			if (long_ > 5 && headed(line, long_, "BEAT:")) {
 				m.beat = melodyNumber(&said, 900);
 				m.beat = m.beat < 25 ? 25 : m.beat;
-			} else if (long_ > 7 && !memcmp(line, "STYLE:S", 7)) {
+			} else if (long_ > 7 && headed(line, long_, "STYLE:S")) {
 				m.style = line[7] - '0';
-			} else if (long_ > 8 && !memcmp(line, "VOLUME:V", 8)) {
+			} else if (long_ > 8 && headed(line, long_, "VOLUME:V")) {
 				said.at = line + 8;
 				said.volume = 7;
 				melodyVolume(&said);
@@ -461,10 +470,12 @@ static bool readMelody(const uint8_t* data, size_t size, struct Tune* tune) {
 		melodyPart(&m, false);
 	}
 	free(text);
-	if (!m.clock) {   // (some only have the phone shake, for as long as their rests: that's a tune too)
+	if (!length) {
 		free(m.w.events);
 		return false;
 	}
+	// (Some only have the phone shake, for as long as their rests: that's a tune too. With no rest it's half a second)
+	m.clock = m.clock ? m.clock : (uint64_t) (SOUND_CLOCK / 2) << 20;
 	return finish(&m.w, m.clock >> 20, tune);
 }
 
