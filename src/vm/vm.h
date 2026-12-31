@@ -176,6 +176,8 @@ struct VmState {
 	uint32_t at, end;           // the hole objects are being made in
 	uint32_t holes;             // the rest, in order
 	uint32_t inUse, collections;
+	uint32_t smallHoles;        // the ones under the usual size, for when there's no other
+	uint32_t collectAt;         // how much is in use when it's time to collect, even with room left
 	uint32_t recentAt;          // how many it has made
 	Ref recent[RECENT];
 	Ref roots[VM_ROOTS];

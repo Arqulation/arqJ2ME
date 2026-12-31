@@ -7,12 +7,14 @@
 // Objects never move. The threads' stacks don't say which of their values are references, so any that could
 // be one is taken for it.
 //
+// It doesn't wait for the heap to be full, as by then the few that stay are spread over all of it, with no large hole left.
+//
 // Small objects fill the holes from the lowest up and large ones from the highest down, so the small ones that
 // live long don't end up between the large ones and break up the room for the next.
 
 #include "internal.h"
 
-enum { SMALLEST_HOLE = 32, USUAL_HOLE = 512, LARGE = 1024 };   // (holes under the usual size only when there's no other)
+enum { SMALLEST_HOLE = 32, USUAL_HOLE = 512, LARGE = 1024 };
 
 static uint32_t rounded(uint32_t size) { return (size + 7) & ~7u; }
 
@@ -37,12 +39,17 @@ uint8_t* arrayData(const struct Vm* vm, Ref array, uint32_t* length) {
 	return vm->heap + at;
 }
 
+static void collectNext(struct VmState* s) {   // when there's twice as much, or an eighth of the heap more
+	s->collectAt = s->inUse + (s->inUse > s->heapSize / 8 ? s->inUse : s->heapSize / 8);
+}
+
 void heapReset(struct Vm* vm) {
 	struct VmState* const s = vm->s;
 	s->at = s->heapTop = 8;
 	s->end = s->heapLow = s->heapSize;
-	s->holes = 0;
+	s->holes = s->smallHoles = 0;
 	s->inUse = 0;
+	collectNext(s);
 }
 
 // (Whatever a game has written over a hole, it's only followed when it's one)
@@ -72,12 +79,28 @@ static uint32_t takeHole(struct Vm* vm, uint32_t size, uint32_t* holeSize) {
 	return 0;
 }
 
+// The next small one. Those that turn out too small are left for the next collection to find, not looked at time and again:
+// there can be a hundred thousand
+static uint32_t takeSmallHole(struct Vm* vm, uint32_t size, uint32_t* holeSize) {
+	uint32_t* const first = &vm->s->smallHoles;
+	for (uint32_t n = vm->s->heapSize / SMALLEST_HOLE; isHole(vm, *first) && n; n--) {
+		uint32_t const at = *first;
+		*holeSize = get32(vm, at + 4);
+		*first = get32(vm, at + 8);
+		if (*holeSize >= size) {
+			return at;
+		}
+	}
+	return *first = 0;
+}
+
 static void giveHole(struct Vm* vm, uint32_t at, uint32_t size) {
 	if (size >= SMALLEST_HOLE) {
+		uint32_t* const first = size < USUAL_HOLE ? &vm->s->smallHoles : &vm->s->holes;
 		put32(vm, at, TYPE_FREE);
 		put32(vm, at + 4, size);
-		put32(vm, at + 8, vm->s->holes);
-		vm->s->holes = at;
+		put32(vm, at + 8, *first);
+		*first = at;
 	}
 }
 
@@ -86,8 +109,8 @@ static Ref allocateLow(struct Vm* vm, uint32_t size) {
 	struct VmState* const s = vm->s;
 	if (s->end - s->at < size) {
 		uint32_t has = 0;
-		uint32_t hole = size < USUAL_HOLE ? takeHole(vm, USUAL_HOLE, &has) : 0;
-		hole = hole ? hole : takeHole(vm, size, &has);
+		uint32_t hole = takeHole(vm, size, &has);
+		hole = hole ? hole : takeSmallHole(vm, size, &has);
 		if (!hole) {
 			return 0;
 		}
@@ -134,7 +157,7 @@ static Ref allocateHigh(struct Vm* vm, uint32_t size) {
 
 static Ref allocate(struct Vm* vm, uint32_t size) {
 	Ref (*const from)(struct Vm*, uint32_t) = size >= LARGE ? allocateHigh : allocateLow;
-	Ref at = from(vm, size);
+	Ref at = vm->s->inUse < vm->s->collectAt ? from(vm, size) : 0;
 	if (!at) {
 		collect(vm);
 		at = from(vm, size);
@@ -252,8 +275,9 @@ void collect(struct Vm* vm) {
 	}
 	markReached(vm);
 	// The space between the objects reached is the new holes, the lowest first
-	uint32_t gap = 8, last = 0, inUse = 0;
-	s->holes = 0;
+	uint32_t gap = 8, inUse = 0, last[2] = { 0, 0 };
+	uint32_t* const first[2] = { &s->holes, &s->smallHoles };
+	s->holes = s->smallHoles = 0;
 	for (size_t i = 0; i <= bytes; i += 8) {   // (eight bytes of marks at a time; the heap's size is a power of two)
 		uint64_t bits = 1;
 		i = i == below ? above : i;
@@ -264,15 +288,16 @@ void collect(struct Vm* vm) {
 			uint32_t const at = i < bytes ? (uint32_t) i * 64 + (uint32_t) __builtin_ctzll(bits) * 8 : s->heapSize;
 			uint32_t const size = at > gap ? at - gap : 0;
 			if (size >= SMALLEST_HOLE) {
+				int const small = size < USUAL_HOLE;
 				put32(vm, gap, TYPE_FREE);
 				put32(vm, gap + 4, size);
 				put32(vm, gap + 8, 0);
-				if (last) {
-					put32(vm, last + 8, gap);
+				if (last[small]) {
+					put32(vm, last[small] + 8, gap);
 				} else {
-					s->holes = gap;
+					*first[small] = gap;
 				}
-				last = gap;
+				last[small] = gap;
 			}
 			if (i < bytes) {
 				uint32_t const has = objectSize(vm, at);
@@ -293,6 +318,7 @@ void collect(struct Vm* vm) {
 	memcpy(vm->starts + above, vm->mark + above, bytes - above);
 	s->at = s->end = 0;
 	s->inUse = inUse;
+	collectNext(s);
 	s->collections++;
 	s->left -= (int32_t) (inUse >> 6);
 }
