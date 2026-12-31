@@ -14,6 +14,7 @@
 //   -l LAYOUT       whose key codes: 0, 1 (Siemens), 2 (Motorola) or 3 (LG)
 //   -f FRAMES       how many (600)
 //   -b BUDGET       a frame's work (400000)
+//   -n MS           the phone's clock at the start, since 1970 (1000000000000)
 //   -k FRAME:KEY,.. keys pressed for six frames each: 0-9 * # u d l r f(ire) a (left soft) b (right soft) c(lear), or
 //                   @X:Y for a touch, or @X:Y:X2:Y2 for a swipe
 //   -g FRAME:X:Y,.. the phone tilted from this frame on: what its sensor feels along x and y, in cm/s^2
@@ -170,6 +171,7 @@ int main(int argc, char** argv) {
 		case 'l': config.layout = (enum KeyLayout) atoi(value); i++; break;
 		case 'f': frames = atoi(value); i++; break;
 		case 'b': budget = atoi(value); i++; break;
+		case 'n': config.startMs = atoll(value); i++; break;
 		case 'k': keys = value; i++; break;
 		case 'g': tilts = value; i++; break;
 		case 'v': watched = value; i++; break;
@@ -236,8 +238,9 @@ int main(int argc, char** argv) {
 	uint8_t* const after = malloc(stateSize);
 	struct timespec from, to;
 	clock_gettime(CLOCK_MONOTONIC, &from);
-	int frame = 0;
+	int frame = 0, slowAt = 0;
 	uint64_t heard = 0;
+	double times[60] = { 0 }, second = 0, slowest = 0;   // (how long the last frames took, all of them, and the longest that was)
 	for (; frame < frames && !phone->vm->s->exited; frame++) {
 		struct PhoneInput const in = inputAt(keys, tilts, frame);
 		if (states && frame % 16 == 15) {
@@ -257,7 +260,17 @@ int main(int argc, char** argv) {
 				wrong++;
 			}
 		} else {
+			struct timespec start, end;
+			clock_gettime(CLOCK_MONOTONIC, &start);
 			phoneFrame(phone, &in, budget);
+			clock_gettime(CLOCK_MONOTONIC, &end);
+			double const time = (double) (end.tv_sec - start.tv_sec) + (double) (end.tv_nsec - start.tv_nsec) / 1e9;
+			second += time - times[frame % 60];
+			times[frame % 60] = time;
+			if (second > slowest) {
+				slowest = second;
+				slowAt = frame;
+			}
 		}
 		showStatics(phone->vm, watched, frame);
 		if (sound) {
@@ -278,6 +291,9 @@ int main(int argc, char** argv) {
 	if (timed) {
 		double const took = (double) (to.tv_sec - from.tv_sec) + (double) (to.tv_nsec - from.tv_nsec) / 1e9;
 		printf("%d frames, %.3f s, %.0f a second\n", frame, took, frame / took);
+		if (slowest > 0 && frame >= 60) {
+			printf("the slowest 60 of them, up to frame %d: %.0f a second\n", slowAt, 60 / slowest);
+		}
 	}
 	for (int i = 0; drawn && i < DRAWN_BOXES && drawn->boxes[i].count; i++) {
 		printf("drawn %d,%d %d,%d %d times\n", drawn->boxes[i].x0, drawn->boxes[i].y0, drawn->boxes[i].x1, drawn->boxes[i].y1, drawn->boxes[i].count);

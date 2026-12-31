@@ -41,7 +41,8 @@ add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap
 	src/phone/fonts.c src/phone/scripts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/bitmaps.c src/phone/store.c src/phone/files.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/mp3.c src/phone/gsm.c src/phone/nokia.c src/phone/render.c
 	${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc)
 target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators arqulators/deps/libchdr/deps/miniz-3.1.1 arqulators/app ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC m)
+find_package(Threads REQUIRED)
+target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC Threads::Threads m)
 # (Java's arithmetic is the same on every host: no fused multiply-add, no x87)
 target_compile_options(arq_j2me PRIVATE -O3 -falign-functions=64 -ffp-contract=off)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i.86|x86)$")

@@ -136,6 +136,8 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height);
 // Whose phones it was made for. FOUND_BY goes up when either would find something else for some game.
 enum { FOUND_BY = 32 };
 enum KeyLayout phoneMaker(const struct PhoneConfig* config);
+// From another thread: whatever's being tried ends soon, and what it answers means nothing
+void phoneTrialsStop(bool stop);
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget);
 // A state (vmSave's) into it, false when it isn't this game's on this phone
 bool phoneLoad(struct Phone* phone, const void* data, size_t size);
@@ -159,6 +161,7 @@ struct Surface {
 	uint32_t color;
 	bool dotted;
 	struct Drawn* drawn;        // it's as big as the screen, and somebody wants to know
+	bool unseen;                // but only where things are drawn: the dots themselves can be left out
 };
 bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s);
 // w by h dots from sx, sy in a picture stride wide, turned as Sprite's TRANS_ has it, to x, y
@@ -169,7 +172,8 @@ void payDrawing(struct Vm* vm, int64_t pixels);
 void noteView(struct Phone* phone, int64_t x0, int64_t y0, int64_t x1, int64_t y1);   // a part of the screen that's all drawn in 3D
 
 // Sound (sound.c)
-void soundTables(void);
+void soundTables(void);     // before anything that plays, and before any other thread does
+void amrTables(void);       // (one of them)
 void soundFrame(struct Phone* phone);
 // Sound files (tunes.c): a tune's events, by time, or a recording's 16-bit samples, malloc'ed
 enum { TONE_ON = 0xF1, TONE_OFF = 0xF2, TUNE_END = 0xFF };   // besides MIDI's own; TONE_ON has its Hz in a and b

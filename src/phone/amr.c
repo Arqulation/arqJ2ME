@@ -191,21 +191,23 @@ static int readLag(struct AmrDecoder* d, int mode, int sub, const uint8_t** bits
 	return lag;
 }
 
-// (40), with the filter b60: a sinc that cuts off at 3.6 kHz in a Hamming window
-static void oldExcitation(double* u, int lag, int sixths, double* v) {
-	static double filter[61];
-	if (!filter[0]) {
-		double sum = 0;
-		for (int i = 60; i >= 0; i--) {
-			double const x = i * (0.15 * 3.14159265358979324);
-			double const h = i == 60 ? 0 : (i ? mathSin(x) / x : 1) * (0.54 + 0.46 * mathCos(i * (3.14159265358979324 / 60)));
-			filter[i] = h;
-			sum += i ? 2 * h : h;
-		}
-		for (int i = 60; i >= 0; i--) {
-			filter[i] *= 6 / sum;
-		}
+static double filter[61];   // b60: a sinc that cuts off at 3.6 kHz in a Hamming window
+
+void amrTables(void) {
+	double sum = 0;
+	for (int i = 60; i >= 0; i--) {
+		double const x = i * (0.15 * 3.14159265358979324);
+		double const h = i == 60 ? 0 : (i ? mathSin(x) / x : 1) * (0.54 + 0.46 * mathCos(i * (3.14159265358979324 / 60)));
+		filter[i] = h;
+		sum += i ? 2 * h : h;
 	}
+	for (int i = 60; i >= 0; i--) {
+		filter[i] *= 6 / sum;
+	}
+}
+
+// (40)
+static void oldExcitation(double* u, int lag, int sixths, double* v) {
 	int const t = sixths > 0 ? 6 - sixths : -sixths, k = lag + (sixths > 0);
 	for (int n = 0; n < SUB; n++) {
 		double sum = 0;

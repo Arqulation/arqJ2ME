@@ -45,6 +45,7 @@ bool surfaceOf(const struct Vm* vm, uint32_t g, struct Surface* s) {
 	s->color = (uint32_t) FIELD(color);
 	s->dotted = FIELD(dotted);
 	s->drawn = p->drawn && width == p->width && height == p->height ? p->drawn : NULL;
+	s->unseen = s->drawn && p->mute && !s->drawn->watched;
 	#undef FIELD
 	return s->x0 < s->x1 && s->y0 < s->y1;
 }
@@ -117,6 +118,9 @@ void drawSpan(const struct Surface* s, int64_t from, int64_t to, int64_t y, uint
 	}
 	if (s->drawn) {
 		note(s->drawn, from, y, to, y + 1);
+		if (s->unseen) {
+			return;
+		}
 	}
 	uint32_t* const row = s->pixels + y * s->width;
 	if (color >> 24 == 255) {
@@ -437,6 +441,9 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 		note(s->drawn, x + i0, y + j0, x + i1, y + j1);
 		notePlaced(s->drawn->pictures, x, y, dw, dh);
 		*(turn & 4 ? &s->drawn->onSide : &s->drawn->upright) += 1;
+		if (s->unseen) {
+			return;
+		}
 	}
 	for (int64_t j = j0; j < j1 && i0 < i1; j++) {
 		uint32_t* const to = s->pixels + (y + j) * s->width + x;
@@ -505,7 +512,7 @@ NATIVE(drawRgb) {
 			note(s.drawn, x + i0, most(y, s.y0), x + i1, least(y + h, s.y1));
 			notePlaced(s.drawn->pictures, x, y, w, h);
 		}
-		for (int64_t j = most(0, s.y0 - y), end = least(h, s.y1 - y); j < end && i0 < i1; j++) {
+		for (int64_t j = most(0, s.y0 - y), end = least(h, s.y1 - y); j < end && i0 < i1 && !s.unseen; j++) {
 			uint32_t* const to = s.pixels + (y + j) * s.width + x;
 			const uint32_t* const row = from + offset + j * scan;
 			for (int64_t i = i0; i < i1; i++) {
@@ -578,7 +585,7 @@ NATIVE(drawText) {
 	for (uint32_t i = 0; i < count && x < s.x1 + 64; i++) {
 		const struct Glyph* const g = fontGlyph(fonts, font, text[from + i]);
 		int64_t const gx = g->over ? (last + x - g->w) / 2 : x + g->x, gy = base + g->y;
-		for (int64_t j = most(0, s.y0 - gy), end = least(g->h, s.y1 - gy); j < end; j++) {
+		for (int64_t j = most(0, s.y0 - gy), end = least(g->h, s.y1 - gy); j < end && !s.unseen; j++) {
 			uint32_t* const to = s.pixels + (gy + j) * s.width + gx;
 			const uint8_t* const row = g->alpha + j * g->w;
 			for (int64_t k = most(0, s.x0 - gx), stop = least(g->w, s.x1 - gx); k < stop; k++) {

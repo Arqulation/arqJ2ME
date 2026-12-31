@@ -114,6 +114,7 @@ void soundTables(void) {
 	if (steps[0]) {
 		return;
 	}
+	amrTables();
 	for (int i = 0, next = 0; i < 1024; i++) {
 		int const now = next;
 		next = (int16_t) (mathSin((double) (i + 1) * (6.28318530717958647692 / 1024)) * 32767);

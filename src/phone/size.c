@@ -11,8 +11,10 @@
 
 #include "miniz.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 enum { WIDE = 480, HIGH = 640, FRAMES = 600, MORE_FRAMES = 1200, LEAST_FRAMES = 240, STILL_FRAMES = 360, BUDGET = 400000 };
 
@@ -448,7 +450,7 @@ static uint32_t trialKeys(int frame) {
 }
 
 enum Words { NOTHING, NO_WORDS, WORDS, BARE_WORDS };
-enum { MOST_COLORS = 256, MOST_LATE = 8 };
+enum { MOST_COLORS = 256 };
 
 static int colorsOf(const uint32_t* dots, size_t count) {
 	uint32_t seen[MOST_COLORS];
@@ -465,11 +467,146 @@ static int colorsOf(const uint32_t* dots, size_t count) {
 	return n;
 }
 
+// What was seen of a game on a screen: each trial is made once, as it always ends the same. So it doesn't matter which
+// thread makes it, or when: some are made ahead, on other cores, for the screen that seems likely
+enum Trial { STANDS, DARK, ASKS, BLANK, MAKER };
+static struct Tried {
+	enum Trial trial;
+	int layout, width, height, more;
+	bool started, done, is, ended;
+	enum Words words;
+	int colors, painted;
+	enum KeyLayout maker;
+	struct Drawn* drawn;
+} trials[96];
+static pthread_mutex_t trialsLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t trialEnds = PTHREAD_COND_INITIALIZER;
+static bool stopped;           // the player left: everything ends
+static bool enough;            // the size is found: the ones made ahead are no longer wanted, but for the keys on that screen
+static int foundWidth, foundHeight;
+static uint32_t trialsOf;     // the .jar the keys were tried for, 0 for none
+static bool sizing;           // (only the thread that asks for the size and keys looks at these two)
+static _Thread_local bool helping;                // this thread makes them ahead
+static _Thread_local const struct Tried* ahead;   // the one it's at
+
+// A frame of a trial. One that's no longer wanted ends there, as if the game had: nobody reads what it found
+static void play(struct Phone* phone, const struct PhoneInput* input, int32_t budget) {
+	pthread_mutex_lock(&trialsLock);
+	bool const over = stopped || (ahead && enough && !(ahead->trial == MAKER && ahead->width == foundWidth && ahead->height == foundHeight));
+	pthread_mutex_unlock(&trialsLock);
+	if (over) {
+		phone->vm->s->exited = 1;
+		return;
+	}
+	phoneFrame(phone, input, budget);
+}
+
+// The trial's entry, done or for the one who asks to do: *mine is true then
+static struct Tried* tried(enum Trial trial, int layout, int width, int height, int more, bool* mine) {
+	int const all = sizeof(trials) / sizeof(*trials);
+	pthread_mutex_lock(&trialsLock);
+	int i = 0;
+	while (i < all - 1 && trials[i].started && !(trials[i].trial == trial && trials[i].layout == layout && trials[i].width == width &&
+		trials[i].height == height && trials[i].more == more)) {
+		i++;
+	}
+	struct Tried* const t = &trials[i];
+	*mine = !t->started || i == all - 1;   // (the last one is for any that are too many)
+	if (*mine) {
+		free(t->drawn);
+		*t = (struct Tried) { .trial = trial, .layout = layout, .width = width, .height = height, .more = more, .started = true };
+	}
+	ahead = *mine && helping ? t : ahead;
+	while (!*mine && !t->done) {
+		pthread_cond_wait(&trialEnds, &trialsLock);
+	}
+	pthread_mutex_unlock(&trialsLock);
+	return t;
+}
+
+static void endTrial(struct Tried* t) {
+	pthread_mutex_lock(&trialsLock);
+	t->done = true;
+	pthread_cond_broadcast(&trialEnds);
+	pthread_mutex_unlock(&trialsLock);
+}
+
+static uint32_t jarSum(const struct PhoneConfig* config) {
+	return (uint32_t) mz_crc32(MZ_CRC32_INIT, config->package->jar, config->package->jarSize) | 1;
+}
+
+static void forgetTrials(uint32_t of) {
+	for (int i = 0; i < (int) (sizeof(trials) / sizeof(*trials)); i++) {
+		// (What its keys do on the screen that was found is asked next)
+		if (!of || trials[i].trial != MAKER || !trials[i].done || trials[i].width != foundWidth || trials[i].height != foundHeight) {
+			free(trials[i].drawn);
+			trials[i] = (struct Tried) { 0 };
+		}
+	}
+	trialsOf = of;
+	enough = false;
+}
+
+void phoneTrialsStop(bool stop) {
+	pthread_mutex_lock(&trialsLock);
+	stopped = stop;
+	pthread_mutex_unlock(&trialsLock);
+	if (!stop) {
+		forgetTrials(0);
+	}
+}
+
+enum { HELPERS = 3, MOST_LATE = 8 };
+static struct Ahead {
+	struct PhoneConfig config;
+	pthread_t threads[HELPERS];
+	int count, next;
+	struct { enum Trial trial; int width, height, more; } jobs[8];
+	int made;
+} helpers;
+
+static void* helper(void* unused);
+
+// The questions that mostly follow once a size seems right, to whoever's free
+static void lookAhead(const struct PhoneConfig* config, int w, int h) {
+	if (helpers.count) {
+		return;
+	}
+	helpers.config = *config;
+	helpers.config.print = NULL;
+	helpers.config.log = NULL;
+	helpers.next = helpers.made = 0;
+	struct { enum Trial trial; int width, height, more; } const jobs[] = {
+		{ MAKER, w, h, 0 }, { STANDS, w, h, 0 }, { DARK, w, h, 0 }, { STANDS, w, h, MOST_LATE }, { STANDS, h, w, 0 },
+	};
+	for (size_t i = 0; i < sizeof(jobs) / sizeof(*jobs); i++) {
+		helpers.jobs[helpers.made].trial = jobs[i].trial;
+		helpers.jobs[helpers.made].width = jobs[i].width;
+		helpers.jobs[helpers.made].height = jobs[i].height;
+		helpers.jobs[helpers.made++].more = jobs[i].more;
+	}
+	long const cores = sysconf(_SC_NPROCESSORS_ONLN);
+	while (helpers.count < HELPERS && helpers.count + 1 < cores && !pthread_create(&helpers.threads[helpers.count], NULL, helper, NULL)) {
+		helpers.count++;
+	}
+}
+
+static void endHelpers(int width, int height) {
+	pthread_mutex_lock(&trialsLock);
+	enough = true;
+	foundWidth = width;
+	foundHeight = height;
+	pthread_mutex_unlock(&trialsLock);
+	while (helpers.count) {
+		pthread_join(helpers.threads[--helpers.count], NULL);
+	}
+}
+
 // Whether the game does nothing but show one thing on this screen, whatever's pressed: "turn your phone", say.
 // words: whether that's no more than words, with no picture a quarter as high as the screen, or none at all
 // colors: how many it has there, up to MOST_COLORS
 // painted: how much of it isn't the corner's color, in hundredths
-static bool standsLate(const struct PhoneConfig* config, int width, int height, int late, enum Words* words, int* colors, int* painted) {
+static bool standsTried(const struct PhoneConfig* config, int width, int height, int late, enum Words* words, int* colors, int* painted) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -490,7 +627,7 @@ static bool standsLate(const struct PhoneConfig* config, int width, int height, 
 	for (int frame = 0; frame < since + FRAMES - STILL_FRAMES && same && !phone->vm->s->exited; frame++) {
 		// (The left soft key more than once, too: a question can come late)
 		uint32_t const keys = trialKeys(frame) | (frame >= 300 && (frame + 25) % 50 < 6 ? 1u << KEY_SOFT_LEFT : 0);
-		phoneFrame(phone, &(struct PhoneInput) { .keys = keys }, BUDGET);
+		play(phone, &(struct PhoneInput) { .keys = keys }, BUDGET);
 		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
 		// (What it stays at can come after a logo, or a long wait, and fade in)
 		if (frame == STILL_FRAMES || (!same && late-- > 0)) {
@@ -526,6 +663,19 @@ static bool standsLate(const struct PhoneConfig* config, int width, int height, 
 	return same;
 }
 
+static bool standsLate(const struct PhoneConfig* config, int width, int height, int late, enum Words* words, int* colors, int* painted) {
+	bool mine;
+	struct Tried* const t = tried(STANDS, config->layout, width, height, late, &mine);
+	if (mine) {
+		t->is = standsTried(config, width, height, late, &t->words, &t->colors, &t->painted);
+		endTrial(t);
+	}
+	*words = t->words;
+	*colors = t->colors;
+	*painted = t->painted;
+	return t->is;
+}
+
 static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors, int* painted) {
 	return standsLate(config, width, height, 0, words, colors, painted);
 }
@@ -537,7 +687,7 @@ static bool still(const struct PhoneConfig* config, int width, int height) {
 }
 
 // Whether a game leaves this screen all one colour: some wait for the screen to be as high as it's on their phone
-static bool blank(const struct PhoneConfig* config, int width, int height) {
+static bool blankTried(const struct PhoneConfig* config, int width, int height) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -551,7 +701,7 @@ static bool blank(const struct PhoneConfig* config, int width, int height) {
 	}
 	bool plain = phone;
 	for (int frame = 0; frame < FRAMES && plain && !phone->vm->s->exited; frame++) {
-		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		play(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
 		for (int i = 1; i < width * height && plain; i++) {
 			plain = phone->state->screen[i] == phone->state->screen[0];
 		}
@@ -559,6 +709,16 @@ static bool blank(const struct PhoneConfig* config, int width, int height) {
 	plain = plain && !phone->vm->s->exited;
 	phoneClose(phone);
 	return plain;
+}
+
+static bool blank(const struct PhoneConfig* config, int width, int height) {
+	bool mine;
+	struct Tried* const t = tried(BLANK, config->layout, width, height, 0, &mine);
+	if (mine) {
+		t->is = blankTried(config, width, height);
+		endTrial(t);
+	}
+	return t->is;
 }
 
 // A game with a small board in the middle can have a picture to go around it, for the one screen it's as big as. A
@@ -593,7 +753,7 @@ static int surrounded(const struct PhoneConfig* config, int board, struct Drawn*
 		phone->drawn = d;
 	}
 	for (int frame = 0; phone && frame < FRAMES && !full && !phone->vm->s->exited; frame++) {
-		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		play(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
 		for (int i = 0; i < DRAWN_PICTURES && d->pictures[i].count; i++) {
 			full |= !d->pictures[i].x && !d->pictures[i].y && d->pictures[i].width == trial.width && d->pictures[i].height == trial.height;
 		}
@@ -757,7 +917,7 @@ static bool certain(const struct Drawn* d, int best) {
 
 // Whether the game writes on this screen that the phone should be turned, and then waits: others say it to a player whose
 // phone can be, or have the words in their story, and go on when keys are pressed
-static bool asks(const struct PhoneConfig* config, int width, int height) {
+static bool asksTried(const struct PhoneConfig* config, int width, int height) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -775,7 +935,7 @@ static bool asks(const struct PhoneConfig* config, int width, int height) {
 		drawn->watched = true;
 		uint32_t before = 0;
 		for (int frame = 0; frame < FRAMES && !phone->vm->s->exited; frame++) {
-			phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+			play(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
 			uint32_t now = 0;
 			for (int i = 0; i < width * height; i++) {
 				now = (now ^ phone->state->screen[i]) * 16777619;
@@ -793,6 +953,16 @@ static bool asks(const struct PhoneConfig* config, int width, int height) {
 	phoneClose(phone);
 	free(drawn);
 	return turn;
+}
+
+static bool asks(const struct PhoneConfig* config, int width, int height) {
+	bool mine;
+	struct Tried* const t = tried(ASKS, config->layout, width, height, 0, &mine);
+	if (mine) {
+		t->is = asksTried(config, width, height);
+		endTrial(t);
+	}
+	return t->is;
 }
 
 static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright, int* width, int* height, bool* sure, bool* turn, uint64_t* shown) {
@@ -815,7 +985,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		phone->drawn = drawn;
 		for (int frame = 0; frame < (best < 0 && !fits ? MORE_FRAMES : FRAMES) && !phone->vm->s->exited; frame++) {
 			struct PhoneInput const in = { .keys = trialKeys(frame) };
-			phoneFrame(phone, &in, BUDGET);
+			play(phone, &in, BUDGET);
 			if (frame == LEAST_FRAMES) {
 				memcpy(first, phone->state->screen, WIDE * HIGH * sizeof(*first));
 			}
@@ -896,6 +1066,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	bool big = false;
 	best = best < 0 && !fits ? pictured(config->package, solid, turned, &big, &wide) : best;
 	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
+	lookAhead(config, best >= 0 ? sizes[best].width : turned ? wide ? 400 : 640 : 240, best >= 0 ? sizes[best].height : turned ? wide ? 240 : 360 : 320);
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
@@ -1031,6 +1202,52 @@ static void packedIn(const struct Package* package, int* width, int* height) {
 
 static bool dark(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn);
 
+// Whether there's a picture too big for the phones with small screens, that fits the next ones
+static bool roomier(const struct Package* package) {
+	mz_zip_archive zip = { 0 };
+	bool is = false;
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return false;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && !is; i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size < 33 || about.m_uncomp_size > 1 << 20) {
+			continue;
+		}
+		uint8_t* const d = malloc((size_t) about.m_uncomp_size);
+		int w, h;
+		is = d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h) &&
+			w > 128 && w <= 176 && h > 160 && h <= 220;
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	return is;
+}
+
+// The screen a game that fits any was most likely made for, by the size of its .jar: the phones with small screens took small
+// ones only. The commonest of 34,000 copies whose names say a size, for each size of .jar
+static void likely(const struct PhoneConfig* config, int* width, int* height) {
+	const struct Package* const package = config->package;
+	char value[64];
+	bool const first = packageAttribute(package, "MicroEdition-Profile", value, sizeof(value)) && strstr(value, "MIDP-1") && !strstr(value, "MIDP-2");
+	// (What only Nokia's last phones read, and of those a few had small screens)
+	bool const last = packageAttribute(package, "Nokia-MIDlet-On-Screen-Keypad", value, sizeof(value)) ||
+		packageAttribute(package, "Nokia-MIDlet-App-Orientation", value, sizeof(value));
+	size_t const kilobytes = package->jarSize >> 10;
+	*width = first ? 176 : 240;
+	*height = first ? 208 : 320;
+	if (last) {
+		return;
+	}
+	if (kilobytes < 130 && !roomier(package)) {
+		*width = 128;
+		*height = kilobytes < 64 ? 128 : 160;
+	} else if (kilobytes < 165) {
+		*width = 176;
+		*height = first ? 208 : 220;
+	}
+}
+
 static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	bool turned = false, upright = false;
 	if (stated(config->package, width, height, &turned, &upright)) {
@@ -1051,11 +1268,8 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 		*width = w;
 		*height = h;
 	}
-	// (Most phones of the first years had a smaller screen than the one that's guessed otherwise)
-	char profile[64];
-	if (!known && !told && packageAttribute(config->package, "MicroEdition-Profile", profile, sizeof(profile)) && strstr(profile, "MIDP-1") && !strstr(profile, "MIDP-2")) {
-		*width = 176;
-		*height = 208;
+	if (!known && !told) {
+		likely(config, width, height);
 	}
 	if (!known && !told) {
 		w = *width;
@@ -1085,7 +1299,7 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 
 // Whether a game shows next to nothing on this screen (from this row on) once it has started, not even for a while. One
 // that ends doesn't say
-static bool dark(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn) {
+static bool darkTried(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -1103,7 +1317,7 @@ static bool dark(const struct PhoneConfig* config, int width, int height, int ro
 	}
 	int seen = 0;
 	for (int frame = 0; phone && frame < FRAMES && seen < 5 && !phone->vm->s->exited; frame++) {
-		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
+		play(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
 		if (frame >= LEAST_FRAMES && frame % 20 == 0) {
 			int i = row * width + 1;
 			while (i < width * height && phone->state->screen[i] == phone->state->screen[row * width]) {
@@ -1115,6 +1329,21 @@ static bool dark(const struct PhoneConfig* config, int width, int height, int ro
 	*ended = !phone || phone->vm->s->exited;
 	phoneClose(phone);
 	return seen < 5;
+}
+
+static bool dark(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn) {
+	bool mine;
+	struct Tried* const t = tried(DARK, config->layout, width, height, row, &mine);
+	if (mine) {
+		t->drawn = calloc(1, sizeof(*t->drawn));
+		t->is = darkTried(config, width, height, row, &t->ended, t->drawn);
+		endTrial(t);
+	}
+	if (drawn && t->drawn) {
+		*drawn = *t->drawn;
+	}
+	*ended = t->ended;
+	return t->is;
 }
 
 // Whether a game stays at a few words on this screen, and has far more to see on one that's turned. The words can be
@@ -1132,7 +1361,11 @@ static bool turnsAway(const struct PhoneConfig* config, int width, int height) {
 static bool outgrown(const struct Drawn* d, int* width, int* height) {
 	static const int bigger[][2] = { { 208, 320 }, { 240, 320 }, { 240, 400 }, { 320, 480 }, { 480, 320 }, { 360, 640 }, { 640, 360 }, { 480, 800 }, { 800, 480 } };
 	int const w = *width, h = *height;
-	int most = 5;
+	int most = 5, shown = 0;
+	for (int i = 0; i < DRAWN_BOXES; i++) {
+		shown += d->boxes[i].count;
+	}
+	most = shown / 8 > most ? shown / 8 : most;   // (A title can be for another phone than the game that comes after it)
 	for (int i = 0; i < DRAWN_PICTURES; i++) {
 		const struct Placed* const p = &d->pictures[i];
 		int const high = p->width == 480 && p->height == 854 ? 800 : p->height;
@@ -1257,25 +1490,96 @@ static bool narrower(const struct PhoneConfig* config) {
 	return just;
 }
 
-bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+// Whether a game has pictures of the whole of a bigger screen, more than one and more than of the one that was found for it
+static bool painted(const struct PhoneConfig* config, int* width, int* height) {
+	static const int whole[][2] = { { 176, 208 }, { 176, 220 }, { 208, 208 }, { 208, 320 }, { 220, 176 }, { 240, 320 }, { 320, 240 }, { 240, 400 }, { 400, 240 },
+		{ 240, 432 }, { 320, 480 }, { 480, 320 }, { 352, 416 }, { 360, 640 }, { 640, 360 }, { 480, 800 }, { 800, 480 } };
+	enum { SCREENS = sizeof(whole) / sizeof(*whole) };
+	int count[SCREENS] = { 0 }, own = 1;
+	mz_zip_archive zip = { 0 };
+	if (!mz_zip_reader_init_mem(&zip, config->package->jar, config->package->jarSize, 0)) {
+		return false;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size < 33 || about.m_uncomp_size > 1 << 20) {
+			continue;
+		}
+		uint8_t* const d = malloc((size_t) about.m_uncomp_size);
+		int w, h;
+		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, (size_t) about.m_uncomp_size, 0) && measure(d, (size_t) about.m_uncomp_size, &w, &h)) {
+			own += w == *width && h == *height;
+			for (int k = 0; k < SCREENS; k++) {
+				count[k] += w == whole[k][0] && h == whole[k][1];
+			}
+		}
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	int best = -1;
+	for (int k = 0; k < SCREENS; k++) {
+		int const w = whole[k][0], h = whole[k][1];
+		if (count[k] > own && w >= *width && h >= *height && 10 * w * h > 13 * *width * *height) {
+			own = count[k];
+			best = k;
+		}
+	}
+	// (Not when it still draws a picture as big as the smaller one, from the corner on: it has them for several phones)
+	bool ended = false, corner = false;
+	struct Drawn* const d = best >= 0 ? calloc(1, sizeof(*d)) : NULL;
+	bool const fits = d && !dark(config, whole[best][0], whole[best][1], 0, &ended, d) && !ended;
+	for (int i = 0; fits && i < DRAWN_PICTURES; i++) {
+		corner |= d->pictures[i].count && !d->pictures[i].x && !d->pictures[i].y && exactly(&d->pictures[i], *width, *height);
+	}
+	free(d);
+	enum Words words;
+	int colors, here;
+	if (!fits || corner || (stands(config, whole[best][0], whole[best][1], &words, &colors, &here) && colors <= 4)) {
+		return false;
+	}
+	*width = whole[best][0];
+	*height = whole[best][1];
+	return true;
+}
+
+static bool sizeFound(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = chosen(config, width, height);
 	// (Some wide phones were as high as the commonest, but not as wide)
 	if (*width == 640 && *height == 360 && !picturesOf(config->package, 640, 360) && (picturesOf(config->package, 480, 360) > 1 || narrower(config))) {
 		*width = 480;
 		return true;
 	}
+	// (Nor was every phone to touch as big as Nokia's: pictures of a whole screen tell, held either way)
+	if (*width * *height == 640 * 360 && picturesOf(config->package, 480, 320) > 1 && !picturesOf(config->package, 640, 360) && !picturesOf(config->package, 360, 640)) {
+		*width = 480;
+		*height = 320;
+		return true;
+	}
+	int w, h;
+	bool turned = false, upright = false;
+	return (!stated(config->package, &w, &h, &turned, &upright) && painted(config, width, height)) || known;
+}
+
+bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
+	forgetTrials(0);
+	sizing = true;
+	bool const known = sizeFound(config, width, height);
+	endHelpers(*width, *height);
+	sizing = false;
+	forgetTrials(jarSum(config));
 	return known;
 }
 
 // By the classes of its own a maker's phones had
 // lg: whether there's anything in them like the soft keys' code only LG's phones had
 // others: whether they tell the soft keys' codes most phones had from each other, and there's nothing like Motorola's
-static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* others) {
+// pair: the maker whose two codes a class holds, when no other's are in any
+static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* others, enum KeyLayout* pair) {
 	static const struct { const char* name; enum KeyLayout layout; } makers[] = {
 		{ "com/siemens/mp/", LAYOUT_SIEMENS }, { "com/motorola/", LAYOUT_MOTOROLA } };
 	mz_zip_archive zip = { 0 };
 	enum KeyLayout found = LAYOUT_COMMON;
-	bool told = false, motorola = false, nokia = false, only[KEY_LAYOUTS] = { false };
+	bool told = false, motorola = false, nokia = false, mixed = false, only[KEY_LAYOUTS] = { false };
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
 		return found;
 	}
@@ -1291,7 +1595,7 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 			for (size_t at = 0; at + 3 <= size && !*lg; at++) {
 				*lg = !memcmp(d + at, pushed, 3);
 			}
-			bool six = false, seven = false, positive = false, pair[KEY_LAYOUTS][2] = { { false } };
+			bool six = false, seven = false, positive = false, both[KEY_LAYOUTS][2] = { { false } };
 			for (size_t at = 0; at + 2 <= size; at++) {
 				// (As a case in a switch, or pushed. Motorola's -21 and -22 can be turned positive first, but 21 and 22 can
 				// be anything in a class that doesn't read keys)
@@ -1301,18 +1605,22 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 				seven |= code == -7;
 				motorola |= code == -21 || code == -22;
 				positive |= code == 21 || code == 22;
-				pair[LAYOUT_MOTOROLA][0] |= code == -21;
-				pair[LAYOUT_MOTOROLA][1] |= code == -22;
+				both[LAYOUT_MOTOROLA][0] |= code == -21;
+				both[LAYOUT_MOTOROLA][1] |= code == -22;
 				// (Siemens' right soft key and fire: the left one's -1 is in most classes)
-				pair[LAYOUT_SIEMENS][0] |= code == -4;
-				pair[LAYOUT_SIEMENS][1] |= code == -26;
+				both[LAYOUT_SIEMENS][0] |= code == -4;
+				both[LAYOUT_SIEMENS][1] |= code == -26;
 				int const wide = at + 4 <= size && d[at] == 0xFF && d[at + 1] == 0xFF && d[at + 2] == 0xFF ? d[at + 3] :
 					at + 3 <= size && d[at] == 0x11 && d[at + 1] == 0xFF ? d[at + 2] : 0;
-				pair[LAYOUT_LG][0] |= wide == 0x36;   // (-202)
-				pair[LAYOUT_LG][1] |= wide == 0x35;   // (-203)
+				both[LAYOUT_LG][0] |= wide == 0x36;   // (-202)
+				both[LAYOUT_LG][1] |= wide == 0x35;   // (-203)
 			}
 			for (int l = 0; l < KEY_LAYOUTS; l++) {
-				only[l] |= pair[l][0] && pair[l][1];
+				only[l] |= both[l][0] && both[l][1];
+				// (A code of another's beside them, even one, and it's for more than one maker's)
+				for (int other = 0; other < KEY_LAYOUTS && both[l][0] && both[l][1]; other++) {
+					mixed |= six || seven || (other != l && other != LAYOUT_SIEMENS && (both[other][0] || both[other][1]));
+				}
 			}
 			told |= six && seven;
 			motorola |= six && seven && positive;
@@ -1333,8 +1641,8 @@ static enum KeyLayout classMaker(const struct Package* package, bool* lg, bool* 
 	// (With Nokia's as well they don't tell: it's asked for by name, or used only on a phone that has it)
 	*others = told && !motorola;
 	// Codes of one maker's only, and none of the common ones: they can't be for another's phones
-	if (found == LAYOUT_COMMON && !told && only[LAYOUT_MOTOROLA] + only[LAYOUT_SIEMENS] + only[LAYOUT_LG] == 1) {
-		found = only[LAYOUT_MOTOROLA] ? LAYOUT_MOTOROLA : only[LAYOUT_SIEMENS] ? LAYOUT_SIEMENS : LAYOUT_LG;
+	if (!nokia && !told && !mixed && only[LAYOUT_MOTOROLA] + only[LAYOUT_SIEMENS] + only[LAYOUT_LG] == 1) {
+		*pair = only[LAYOUT_MOTOROLA] ? LAYOUT_MOTOROLA : only[LAYOUT_SIEMENS] ? LAYOUT_SIEMENS : LAYOUT_LG;
 	}
 	return nokia ? LAYOUT_COMMON : found;
 }
@@ -1346,7 +1654,7 @@ static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum
 	phoneLoad(phone, state, size);
 	phone->state->layout = (int32_t) layout;
 	for (int frame = 0; frame < KEY_FRAMES; frame++) {
-		phoneFrame(phone, &(struct PhoneInput) { .keys = frame < 6 ? key : 0 }, BUDGET);
+		play(phone, &(struct PhoneInput) { .keys = frame < 6 ? key : 0 }, BUDGET);
 	}
 	uint64_t sum = 14695981039346656037u;
 	for (int i = 0; i < phone->width * phone->height; i++) {
@@ -1357,12 +1665,8 @@ static uint64_t answer(struct Phone* phone, const void* state, size_t size, enum
 
 // Whose key codes a game was made for, by the classes it uses or else by which soft keys do something: it's tried on
 // the screen in config, and now and then each maker's are pressed to see
-enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
-	bool lg = false, others = false;
-	enum KeyLayout found = classMaker(config->package, &lg, &others);
-	if (found != LAYOUT_COMMON || (others && !lg)) {
-		return found;
-	}
+static enum KeyLayout makerTried(const struct PhoneConfig* config, bool lg) {
+	enum KeyLayout found = LAYOUT_COMMON;
 	struct PhoneConfig trial = *config;
 	trial.layout = LAYOUT_COMMON;
 	trial.startMs = 1000000000000;
@@ -1378,7 +1682,7 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 	bool known = !state;
 	for (int point = 0; point < KEY_POINTS && !known; point++) {
 		for (int frame = 0; frame < KEY_POINT && !phone->vm->s->exited; frame++) {
-			phoneFrame(phone, &(struct PhoneInput) { 0 }, BUDGET);
+			play(phone, &(struct PhoneInput) { 0 }, BUDGET);
 		}
 		if (phone->vm->s->exited) {
 			break;
@@ -1429,4 +1733,55 @@ enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
 	free(state);
 	phoneClose(phone);
 	return found;
+}
+
+enum KeyLayout phoneMaker(const struct PhoneConfig* config) {
+	bool lg = false, others = false;
+	enum KeyLayout pair = LAYOUT_COMMON;
+	enum KeyLayout const found = classMaker(config->package, &lg, &others, &pair);
+	if (found != LAYOUT_COMMON || (others && !lg)) {
+		return found;
+	}
+	if (!helping && !sizing && trialsOf != jarSum(config)) {
+		forgetTrials(0);
+	}
+	bool mine;
+	struct Tried* const t = tried(MAKER, LAYOUT_COMMON, config->width, config->height, 0, &mine);
+	if (mine) {
+		t->maker = makerTried(config, lg);
+		endTrial(t);
+	}
+	enum KeyLayout const did = t->maker;
+	if (!helping && !sizing) {   // (it's the last question)
+		forgetTrials(0);
+	}
+	// (The numbers can be there for something else, so what the keys did counts for more)
+	return did == LAYOUT_COMMON ? pair : did;
+}
+
+static void* helper(void* unused) {
+	(void) unused;
+	helping = true;
+	for (;;) {
+		pthread_mutex_lock(&trialsLock);
+		int const n = helpers.next < helpers.made ? helpers.next++ : -1;
+		bool const over = enough;
+		pthread_mutex_unlock(&trialsLock);
+		if (n < 0 || over) {
+			return NULL;
+		}
+		struct PhoneConfig config = helpers.config;
+		config.width = helpers.jobs[n].width;
+		config.height = helpers.jobs[n].height;
+		enum Words words;
+		int colors, painted;
+		bool ended;
+		if (helpers.jobs[n].trial == MAKER) {
+			phoneMaker(&config);
+		} else if (helpers.jobs[n].trial == DARK) {
+			dark(&config, config.width, config.height, 0, &ended, NULL);
+		} else {
+			standsLate(&config, config.width, config.height, helpers.jobs[n].more, &words, &colors, &painted);
+		}
+	}
 }

@@ -9,6 +9,7 @@
 #include "phone/phone.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -565,12 +566,48 @@ static void watchFiles(void) {
 	}
 }
 
+// --- A game's first start. What it was made for takes seconds to find on a slow handheld, so it's done by another thread,
+// with a picture meanwhile that says so. Whoever asks for a state then waits for the end of it: runs are the same as ever
+
+static struct {
+	bool going, ready;          // ready: the thread is done, under the lock
+	bool saves;                 // this session began so: saves are in kept below, where the frontend was told they are
+	bool asked;
+	pthread_t thread;
+	pthread_mutex_t lock;
+	pthread_cond_t change;
+	struct PhoneConfig config;
+	char name[96], game[4096];
+	int w, h, keys;
+	enum KeyLayout maker;
+	bool chosen, known, ask;
+	struct Fonts* fonts;
+	uint32_t* picture;
+	int frames;
+} first = { .lock = PTHREAD_MUTEX_INITIALIZER, .change = PTHREAD_COND_INITIALIZER };
+static uint8_t kept[STORE_SIZE];
+static uint32_t keptChanges;
+static bool keepNow;
+__attribute__((weak)) bool inApp;   // (app/hooks.c has it on)
+
+static void endFirst(void);
+
+static void endFirst(void);
+static bool foundWithin(int ms);
+static bool finishFirst(void);
+static void showWait(void);
+static void keepSaves(void);
+
 void retro_run(void) {
 	input_poll_cb();
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
 		readOptions();
 		describeInput();
+	}
+	if (!phone && !(first.going && foundWithin(12) && finishFirst())) {
+		showWait();
+		return;
 	}
 	static bool offered;
 	if (sensing != (phone->state->sensing != 0) || offered != unheeded()) {
@@ -583,6 +620,7 @@ void retro_run(void) {
 	phone->speaker = speaker;
 	phoneFrame(phone, &in, budget);
 	watchFiles();
+	keepSaves();
 	askForKeyboard(phone->state->typing != 0);
 	rumble(rumbles && phone->state->vibrate > 0);
 	if (phone->vm->s->exited) {
@@ -715,6 +753,12 @@ void retro_unload_game(void) {
 		keepFiles();
 	}
 	filesPath[0] = 0;
+	if (first.going) {
+		phoneTrialsStop(true);
+		endFirst();
+		phoneTrialsStop(false);
+	}
+	first.saves = false;
 	phoneClose(phone);
 	phone = NULL;
 	packageClose(&package);
@@ -787,29 +831,171 @@ static void remember(const char* name, int w, int h, int keys) {
 	}
 }
 
-// The screen and the keys, for the game in config
-static void readPhone(struct PhoneConfig* config) {
+static void find(void) {
+	if (!first.chosen && !first.known) {
+		phoneSize(&first.config, &first.w, &first.h);
+	}
+	first.config.width = first.w;
+	first.config.height = first.h;
+	first.keys = first.ask ? (int) phoneMaker(&first.config) : first.keys;
+}
+
+static void* finder(void* unused) {
+	(void) unused;
+	find();
+	pthread_mutex_lock(&first.lock);
+	first.ready = true;
+	pthread_cond_signal(&first.change);
+	pthread_mutex_unlock(&first.lock);
+	return NULL;
+}
+
+// Whether it's done, after no longer than this
+static bool foundWithin(int ms) {
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_nsec += ms * 1000000L;
+	until.tv_sec += until.tv_nsec / 1000000000;
+	until.tv_nsec %= 1000000000;
+	pthread_mutex_lock(&first.lock);
+	while (!first.ready && !pthread_cond_timedwait(&first.change, &first.lock, &until)) {}
+	bool const ready = first.ready;
+	pthread_mutex_unlock(&first.lock);
+	return ready;
+}
+
+static void endFirst(void) {
+	pthread_join(first.thread, NULL);
+	first.going = false;
+	fontsClose(first.fonts);
+	free(first.picture);
+	first.fonts = NULL;
+	first.picture = NULL;
+}
+
+// The screen and the keys are known: the game can start
+static bool begin(void) {
+	width = first.w;
+	height = first.h;
+	layout = first.maker == (enum KeyLayout) -1 ? (enum KeyLayout) first.keys : first.maker;
+	if (!first.known || first.ask) {
+		remember(first.name, first.w, first.h, first.keys);
+	}
+	if (!start()) {
+		return false;
+	}
+	touch = packageTouch(&package);
+	describeInput();
+	loadFiles(first.game[0] ? first.game : NULL);
+	return true;
+}
+
+static bool finishFirst(void) {
+	endFirst();
+	if (!begin()) {
+		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+		return false;
+	}
+	memcpy(phone->state->store, kept, STORE_SIZE);
+	keepNow = true;
+	struct retro_system_av_info info;
+	retro_get_system_av_info(&info);
+	environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &info.geometry);
+	return true;
+}
+
+// For what can't be answered before the game runs
+static bool started(void) { return phone || (first.going && finishFirst()); }
+
+static void keepSaves(void) {
+	if (first.saves && phone && (keepNow || keptChanges != phone->state->storeChanges)) {
+		memcpy(kept, phone->state->store, STORE_SIZE);
+		keptChanges = phone->state->storeChanges;
+		keepNow = false;
+	}
+}
+
+static void writeLine(const char* text, int y) {
+	int wide = 0;
+	for (const char* c = text; *c; c++) {
+		wide += fontGlyph(first.fonts, 0, (unsigned char) *c)->advance;
+	}
+	int x = (width - wide) / 2;
+	for (const char* c = text; *c; c++) {
+		const struct Glyph* const g = fontGlyph(first.fonts, 0, (unsigned char) *c);
+		for (int j = 0; j < g->h; j++) {
+			for (int i = 0; i < g->w; i++) {
+				int const at = x + g->x + i, down = y + fontBaseline(first.fonts, 0) + g->y + j;
+				if (at >= 0 && at < width && down >= 0 && down < height) {
+					first.picture[down * width + at] |= g->alpha[j * g->w + i] * 0x010101u;
+				}
+			}
+		}
+		x += g->advance;
+	}
+}
+
+static void showWait(void) {
+	static const int16_t quiet[2 * FRAME_SAMPLES];
+	size_t const dots = (size_t) width * (size_t) height;
+	if (first.fonts && first.picture) {
+		memset(first.picture, 0, dots * sizeof(*first.picture));
+		int const line = fontHeight(first.fonts, 0) * 5 / 4;
+		writeLine("Preparing this game", height / 2 - 2 * line);
+		writeLine("for its first start", height / 2 - line);
+		// (Three squares that light up in turn: it hasn't stopped)
+		for (int i = 0; i < 3; i++) {
+			uint32_t const color = first.frames / 20 % 3 == i ? 0xFFFFFF : 0x505050;
+			for (int y = 0; y < 8; y++) {
+				for (int x = 0; x < 8; x++) {
+					first.picture[(height / 2 + line + y) * width + width / 2 - 24 + 20 * i + x] = color;
+				}
+			}
+		}
+	}
+	first.frames++;
+	audio_batch_cb(quiet, FRAME_SAMPLES);
+	video_cb(first.picture, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*first.picture));
+}
+
+// The screen and the keys, for the game in config. False when the game can't start; it may only be about to
+static bool readPhone(const struct PhoneConfig* config, const char* game) {
 	static const struct OptionChoice makers[] = { { "nokia", LAYOUT_COMMON }, { "siemens", LAYOUT_SIEMENS }, { "motorola", LAYOUT_MOTOROLA },
 		{ "lg", LAYOUT_LG } };
 	int const maker = optionChoice(environ_cb, "arq_j2me_keys", makers, sizeof(makers) / sizeof(*makers), -1);
 	const char* const size = optionValue(environ_cb, "arq_j2me_screen");
 	int w = 240, h = 320, keys = -1;
-	bool const chosen = size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= WIDEST && h > 0 && h <= TALLEST;
-	char name[96];
-	foundName(name, sizeof(name), chosen ? size : "auto");
-	bool const known = recall(name, &w, &h, &keys);
-	if (!chosen && !known) {
+	first.chosen = size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= WIDEST && h > 0 && h <= TALLEST;
+	foundName(first.name, sizeof(first.name), first.chosen ? size : "auto");
+	first.known = recall(first.name, &w, &h, &keys);
+	if (!first.chosen && !first.known) {
 		w = 240, h = 320;
-		phoneSize(config, &w, &h);
 	}
-	config->width = width = w;
-	config->height = height = h;
-	bool const ask = maker < 0 && keys < 0;
-	keys = ask ? (int) phoneMaker(config) : keys;
-	layout = maker < 0 ? (enum KeyLayout) keys : (enum KeyLayout) maker;
-	if (!known || ask) {
-		remember(name, w, h, keys);
+	first.config = *config;
+	first.w = w, first.h = h, first.keys = keys;
+	first.maker = (enum KeyLayout) maker;
+	first.ask = maker < 0 && keys < 0;
+	first.ready = first.saves = first.asked = false;
+	first.frames = 0;
+	snprintf(first.game, sizeof(first.game), "%s", game ? game : "");
+	if ((first.chosen || first.known) && !first.ask) {
+		return begin();
 	}
+	if (pthread_create(&first.thread, NULL, finder, NULL)) {
+		find();
+		return begin();
+	}
+	first.going = true;
+	if (foundWithin(300)) {
+		endFirst();
+		return begin();
+	}
+	width = 240, height = 320;
+	first.fonts = fontsOpen(width, height);
+	first.picture = calloc((size_t) width * (size_t) height, sizeof(*first.picture));
+	first.saves = true;
+	memset(kept, 0, sizeof(kept));
+	return true;
 }
 
 bool retro_load_game(const struct retro_game_info* game) {
@@ -826,14 +1012,10 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	struct PhoneConfig config = phoneConfig();
-	readPhone(&config);
-	if (!start()) {
+	if (!readPhone(&config, game->path)) {
 		retro_unload_game();
 		return false;
 	}
-	touch = packageTouch(&package);
-	describeInput();
-	loadFiles(game->path);
 	return true;
 }
 
@@ -843,15 +1025,25 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 }
 
 void retro_reset(void) {
+	if (!started()) {
+		return;
+	}
 	struct PhoneConfig const config = phoneConfig();
 	phoneReset(phone, &config);
+	keepNow = true;
 }
 
 // (The keyboard's follows the phone's. A state from before there was one is without, and closes it)
-size_t retro_serialize_size(void) { return phone ? vmStateSize(phone->vm) + OSK_STATE_SIZE + LETTERS_SIZE : 0; }
+size_t retro_serialize_size(void) {
+	if (first.going && inApp && !first.asked) {
+		first.asked = true;
+		return 1;   // (the app only asks whether there are states at first)
+	}
+	return started() ? vmStateSize(phone->vm) + OSK_STATE_SIZE + LETTERS_SIZE : 0;
+}
 
 bool retro_serialize(void* data, size_t size) {
-	if (!phone || size < retro_serialize_size()) {
+	if (!started() || size < retro_serialize_size()) {
 		return false;
 	}
 	vmSave(phone->vm, data);
@@ -865,9 +1057,10 @@ bool retro_serialize(void* data, size_t size) {
 }
 
 bool retro_unserialize(const void* data, size_t size) {
-	if (!phone || !phoneLoad(phone, data, size)) {
+	if (!started() || !phoneLoad(phone, data, size)) {
 		return false;
 	}
+	keepNow = true;
 	bool const has = size >= retro_serialize_size();
 	const uint8_t* const after = (const uint8_t*) data + vmStateSize(phone->vm);
 	useKeyboard();
@@ -886,9 +1079,15 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 }
 
 void* retro_get_memory_data(unsigned id) {
+	if (first.saves && id == RETRO_MEMORY_SAVE_RAM) {
+		return kept;
+	}
 	return !phone ? NULL : id == RETRO_MEMORY_SAVE_RAM ? phone->state->store : id == RETRO_MEMORY_SYSTEM_RAM ? phone->vm->heap : NULL;
 }
 
 size_t retro_get_memory_size(unsigned id) {
+	if (first.saves && id == RETRO_MEMORY_SAVE_RAM) {
+		return STORE_SIZE;
+	}
 	return !phone ? 0 : id == RETRO_MEMORY_SAVE_RAM ? STORE_SIZE : id == RETRO_MEMORY_SYSTEM_RAM ? phone->vm->s->heapSize : 0;
 }
