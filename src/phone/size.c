@@ -866,6 +866,14 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 			return true;
 		}
 	}
+	for (int i = 0; turned && drawn && i < DRAWN_PICTURES; i++) {
+		if (drawn->fills[i].count > 5 && !drawn->fills[i].x && !drawn->fills[i].y && drawn->fills[i].width == 400 && drawn->fills[i].height == 240) {
+			free(drawn);
+			*width = 400;
+			*height = 240;
+			return true;
+		}
+	}
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
 	if (best < 0 && corner && !fits) {
@@ -1100,6 +1108,16 @@ static bool dark(const struct PhoneConfig* config, int width, int height, int ro
 	return seen < 5;
 }
 
+// Whether a game stays at a few words on an upright screen, and has far more to see on one that's turned. The words can be
+// drawn with letters of its own, so what they say isn't known
+static bool turnsAway(const struct PhoneConfig* config, int width, int height) {
+	enum Words words;
+	int colors, painted;
+	bool ended;
+	return stands(config, width, height, &words, &colors, &painted) && words >= WORDS && painted <= 15 &&
+		(!stands(config, height, width, &words, &colors, &painted) ? words == NO_WORDS : painted >= 50) && !dark(config, height, width, 0, &ended, NULL) && !ended;
+}
+
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = found(config, width, height);
 	bool ended;
@@ -1116,6 +1134,12 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 		*height = wide;
 	}
 	if (!blank || ended) {
+		if (!blank && *width < *height && *height >= 320 && turnsAway(config, *width, *height)) {
+			int const wide = *height;
+			*height = *width;
+			*width = wide;
+			return true;
+		}
 		return known;
 	}
 	// (Its keys can be ones only its maker's phones had, and it waits for one)
