@@ -829,9 +829,12 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		free(drawn);
 		return true;
 	}
-	bool wide = false;   // (a size few phones had, so only for a game that says it's turned, or draws nothing else to go by)
+	bool wide = false, corner = false;   // (a size few phones had, so only for a game that says it's turned, or draws nothing else to go by)
 	for (int i = 0; drawn && i < DRAWN_PICTURES; i++) {
-		wide |= drawn->pictures[i].count > 5 && exactly(&drawn->pictures[i], 400, 240) && (turned || (!drawn->pictures[i].x && !drawn->pictures[i].y));
+		if (drawn->pictures[i].count > 5 && exactly(&drawn->pictures[i], 400, 240)) {
+			corner |= !drawn->pictures[i].x && !drawn->pictures[i].y;
+			wide |= corner || turned;
+		}
 	}
 	int const lower = best < 0 && drawn ? low(drawn) : -1;   // (unless it has pictures for a wider one)
 	best = best < 0 && drawn ? between(drawn) : best;
@@ -847,7 +850,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	}
 	best = best >= 0 && middle && drawn ? surrounded(config, best, drawn) : best;
 	free(drawn);
-	if (best < 0 && wide && !turned && !fits) {
+	if (best < 0 && corner && !fits) {
 		*width = 400;
 		*height = 240;
 		return true;

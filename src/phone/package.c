@@ -55,11 +55,12 @@ static int findManifest(mz_zip_archive* zip) {
 }
 
 // Text as strings read it: a mark of its encoding taken off the front, and the zeros a file can end with
-static char* text(uint8_t* data, size_t size) {
-	if (data && size >= 3 && !memcmp(data, "\xEF\xBB\xBF", 3)) {
-		memmove(data, data + 3, size - 2);
+static char* text(uint8_t* data) {
+	char* const t = (char*) data;
+	if (t && !strncmp(t, "\xEF\xBB\xBF", 3)) {
+		memmove(t, t + 3, strlen(t + 3) + 1);
 	}
-	return (char*) data;
+	return t;
 }
 
 // Some files have more than the .zip in them: what an upload was wrapped in, in front of it and after. Its places are then
@@ -103,15 +104,15 @@ bool packageOpen(struct Package* package, const uint8_t* data, size_t size, cons
 				memcpy(package->jar, data, size);
 			}
 		}
-		package->manifest = text(unpack(&zip, manifest, &length), length);
+		package->manifest = text(unpack(&zip, manifest, &length));
 		*error = "there's no .jar in it";
 	} else {
 		package->jar = unpack(&zip, inner, &package->jarSize);
-		package->descriptor = text(unpack(&zip, findExtension(&zip, ".jad"), &length), length);
+		package->descriptor = text(unpack(&zip, findExtension(&zip, ".jad"), &length));
 		*error = "its .jar can't be read";
 		mz_zip_archive jar = { 0 };
 		if (package->jar && mz_zip_reader_init_mem(&jar, package->jar, package->jarSize, 0)) {
-			package->manifest = text(unpack(&jar, findManifest(&jar), &length), length);
+			package->manifest = text(unpack(&jar, findManifest(&jar), &length));
 			mz_zip_reader_end(&jar);
 		}
 	}
@@ -129,7 +130,7 @@ void packageDescribe(struct Package* package, const uint8_t* jad, size_t size) {
 		memcpy(copy, jad, size);
 		copy[size] = 0;
 		free(package->descriptor);
-		package->descriptor = text(copy, size);
+		package->descriptor = text(copy);
 	}
 }
 
