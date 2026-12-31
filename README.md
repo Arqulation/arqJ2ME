@@ -38,7 +38,6 @@ a server that's gone. Few games have been played through by hand. [docs/ROADMAP.
 - The screen size is a guess for games that fit any screen. Some made for a small phone get a bigger one and look tiny in it, and a few
   get one that's too small and cuts pictures off. **Screen Size**, under System, sets it by hand.
 - Music in AAC, AMR-WB, WMA or LG's own format is silent. Few games have it.
-- Devanagari's joined consonants are drawn one by one, with the sign that joins them.
 - Games in 3D with JSR 184 are new here. Most of the 160 tried so far draw as they should, but few have been played far. So do most of the 140 tried that use Mascot Capsule, with models of versions 3 to 5. A phone maker's own 3D doesn't run.
 - Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
   them.

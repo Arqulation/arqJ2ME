@@ -2,7 +2,9 @@
 # Copyright (c) 2026 Magnominus
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Makes src/phone/scripts.ttf, the Hebrew, Arabic, Thai and Devanagari letters the phone's font hasn't, from the Noto Sans
-fonts of each (SIL Open Font License 1.1): one font with those letters' outlines and widths and nothing else.
+fonts of each (SIL Open Font License 1.1): one font with those letters' outlines and widths and nothing else. Also
+src/phone/joined.inc: which of Devanagari's letters are written as one, by the rules in that font. Such a shape has no
+code in Unicode, so it's given one from JOINED on.
 
 usage: mkscripts.py [the folder with NotoSansHebrew-Regular.ttf and the others]"""
 import os
@@ -17,6 +19,12 @@ FONTS = [
     ("Thai", [(0xE01, 0xE5C)]),
     ("Devanagari", [(0x900, 0x980)]),
 ]
+
+JOINED = 0xF400
+# (By their numbers in Noto Sans Devanagari's list: letters that are always one, with an R after them, halves, halves with
+# that R, pairs one above the other, pairs of a half and a letter, vowels below, R above with a dot, and vowels with that)
+STAGES = [3, 5, 11, 12, 19, 21, 23, 103, 29, 30]
+REPH = 4   # (an R before others, written above them)
 
 
 class Font:
@@ -54,6 +62,25 @@ class Font:
                         found[code] = glyph
         return found
 
+    def rules(self, number):
+        """What a list of ligatures makes of which glyphs, in its order"""
+        start = self.tables["GSUB"][0]
+        lists = start + self.number(start + 8)
+        at = lists + self.number(lists + 2 + 2 * number)
+        assert self.number(at) == 4
+        for i in range(self.number(at + 4)):
+            table = at + self.number(at + 6 + 2 * i)
+            cover = table + self.number(table + 2)
+            if self.number(cover) == 1:
+                firsts = [self.number(cover + 4 + 2 * k) for k in range(self.number(cover + 2))]
+            else:
+                firsts = [g for k in range(self.number(cover + 2)) for g in range(self.number(cover + 4 + 6 * k), self.number(cover + 6 + 6 * k) + 1)]
+            for k, first in enumerate(firsts):
+                entry = table + self.number(table + 6 + 2 * k)
+                for n in range(self.number(entry)):
+                    rule = entry + self.number(entry + 2 + 2 * n)
+                    yield [first] + [self.number(rule + 4 + 2 * m) for m in range(self.number(rule + 2) - 1)], self.number(rule)
+
     def outline(self, glyph):
         at = self.tables["loca"][0]
         if self.long:
@@ -88,6 +115,32 @@ def parts(outline):
             return found, at
 
 
+def join(font, codes, add):
+    known = {glyph: code for code, glyph in font.codes.items() if 0x900 <= code < 0x980 or code == 0x200D}
+    count, lines = 0, []
+
+    def code(glyph):
+        nonlocal count
+        if glyph not in known:
+            known[glyph] = JOINED + count
+            codes[JOINED + count] = add(glyph)
+            count += 1
+        return known[glyph]
+
+    (_, reph), = font.rules(REPH)
+    code(reph)
+    for stage, number in enumerate(STAGES):
+        for parts, made in font.rules(number):
+            # (Five at most, and only of what there can be by then)
+            if all(p in known for p in parts):
+                assert len(parts) <= 5
+                lines.append(f"\t{{ {stage}, {{ " + ", ".join(f"0x{known[p]:X}" for p in parts) + f" }}, 0x{code(made):X} }},\n")
+    with open(os.path.join(ROOT, "src", "phone", "joined.inc"), "w") as f:
+        f.write("// Made by tools/mkscripts.py from Noto Sans Devanagari (SIL Open Font License 1.1): what's written as one, stage by stage\n")
+        f.writelines(lines)
+    print(f"{len(lines)} rules, {count} joined shapes")
+
+
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/truetype/noto"
     outlines, measures, codes = [bytearray()], [struct.pack(">HH", 0, 0)], {}
@@ -115,6 +168,8 @@ def main():
             for code in range(first, end):
                 if code in font.codes:
                     codes[code] = add(font.codes[code])
+        if name == "Devanagari":
+            join(font, codes, add)
     runs = []
     for code in sorted(codes):
         if runs and code == runs[-1][1] + 1 and codes[code] - code == runs[-1][2]:

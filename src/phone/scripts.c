@@ -2,11 +2,12 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
-// Text as it's drawn, from left to right, where that isn't as it's stored: Hebrew and Arabic run the other way,
-// Arabic letters join, and one of Devanagari's vowels is written before the letters it's said after. This is what the
-// Unicode Standard has (chapters 9 and 12, and annex 9's rules for a line without marks of its own for direction).
-// Arabic that's stored in its joined shapes is in the order it's drawn in already: programs with their own way to
-// write it, for phones that hadn't one, have it so.
+// Text as it's drawn, from left to right, where that isn't as it's stored: Hebrew and Arabic run the other way, Arabic
+// letters join, Devanagari's consonants do when no vowel comes between them (by its font's own rules: joined.inc), and
+// one of its vowels is written before the letters it's said after. This is what the Unicode Standard has (chapters 9
+// and 12, and annex 9's rules for a line without marks of its own for direction). Arabic that's stored in its joined
+// shapes is in the order it's drawn in already: programs with their own way to write it, for phones that hadn't one,
+// have it so.
 
 #include "phone/phone.h"
 
@@ -77,6 +78,122 @@ static bool joinsPrevious(unsigned c) {
 	return c == STRETCH || c == JOINER || (n >= 0 && joining[n].shapes > 1);
 }
 
+// What's written as one letter, in the order it's looked for: the letters, and the code of what's drawn for them
+static const struct { uint8_t stage; uint16_t from[5], to; } joined[] = {
+#include "phone/joined.inc"
+};
+enum { REPH = 0xF400, HALVES = 2, VOWELS = 7 };   // an R before other consonants; the stages where they lose their upright, and past the joined ones
+
+static bool devanagari(unsigned c) { return c >= 0x900 && c < 0x980; }
+static bool consonant(unsigned c) { return (c >= 0x915 && c <= 0x939) || (c >= 0x958 && c <= 0x95F) || (c >= 0x978 && c < 0x980); }
+static bool vowelSign(unsigned c) { return c == 0x93A || c == 0x93B || (c >= 0x93E && c <= 0x94C) || c == 0x94E || c == 0x94F || (c >= 0x955 && c <= 0x957) || c == 0x962 || c == 0x963; }
+
+// One syllable of Devanagari as it's drawn, in place: how many letters are left
+static uint32_t syllable(uint16_t* p, uint32_t count) {
+	// (These with a dot have a code of their own)
+	static const uint16_t dotted[][2] = { { 0x915, 0x958 }, { 0x916, 0x959 }, { 0x917, 0x95A }, { 0x91C, 0x95B }, { 0x921, 0x95C }, { 0x922, 0x95D },
+		{ 0x92B, 0x95E }, { 0x92F, 0x95F }, { 0x928, 0x929 }, { 0x930, 0x931 }, { 0x933, 0x934 } };
+	uint32_t made = 0;
+	for (uint32_t i = 0; i < count; i++) {
+		size_t k = p[i] == NUKTA && made ? 0 : sizeof(dotted) / sizeof(*dotted);
+		while (k < sizeof(dotted) / sizeof(*dotted) && dotted[k][0] != p[made - 1]) {
+			k++;
+		}
+		if (k < sizeof(dotted) / sizeof(*dotted)) {
+			p[made - 1] = dotted[k][1];
+		} else {
+			p[made++] = p[i];
+		}
+	}
+	count = made;
+	bool const r = count > 2 && p[0] == 0x930 && p[1] == HALANT && consonant(p[2]);
+	if (r) {
+		// (Drawn above the end of the rest, but before a dot)
+		uint32_t at = 2;
+		while (at < count && (p[at] > 0x903 && (p[at] < 0x951 || p[at] > 0x954))) {
+			at++;
+		}
+		memmove(p, p + 2, (at - 2) * sizeof(*p));
+		memmove(p + at - 1, p + at, (count - at) * sizeof(*p));
+		p[at - 2] = REPH;
+		count--;
+	}
+	int const rules = (int) (sizeof(joined) / sizeof(*joined));
+	bool consonants = false;
+	for (uint32_t i = 0; i < count; i++) {
+		consonants |= p[i] == HALANT;
+	}
+	for (int first = 0, end; first < rules; first = end) {
+		end = first;
+		while (end < rules && joined[end].stage == joined[first].stage) {
+			end++;
+		}
+		for (uint32_t i = 0; i + 1 < count && (consonants || joined[first].stage >= VOWELS); i++) {
+			for (int k = first; k < end; k++) {
+				uint32_t n = 0;
+				while (n < 5 && joined[k].from[n] && i + n < count && joined[k].from[n] == p[i + n]) {
+					n++;
+				}
+				if (!n || (n < 5 && joined[k].from[n])) {
+					continue;
+				}
+				// (The last consonant keeps its shape, with the mark that says no vowel comes after it)
+				if ((joined[k].stage == HALVES || joined[k].stage == HALVES + 1) && p[i + n - 1] == HALANT &&
+					!(i + n < count && (consonant(p[i + n]) || p[i + n] > REPH || p[i + n] == JOINER))) {
+					continue;
+				}
+				p[i] = joined[k].to;
+				memmove(p + i + 1, p + i + n, (count - i - n) * sizeof(*p));
+				count -= n - 1;
+				break;
+			}
+		}
+	}
+	// (This vowel is drawn before the consonants, up to one that keeps that mark)
+	for (uint32_t i = 1; i < count; i++) {
+		if (p[i] == VOWEL_I) {
+			uint32_t at = i;
+			while (at > 0 && p[at - 1] != HALANT && p[at - 1] != NON_JOINER) {
+				at--;
+			}
+			memmove(p + at + 1, p + at, (i - at) * sizeof(*p));
+			p[at] = VOWEL_I;
+		}
+	}
+	return count;
+}
+
+// Devanagari's syllables as they're drawn, in place: how many letters are left
+static uint32_t syllables(uint16_t* p, uint32_t count) {
+	uint32_t made = 0;
+	for (uint32_t i = 0; i < count;) {
+		uint32_t end = i + 1;
+		if (consonant(p[i]) && devanagari(p[i])) {
+			while (end < count) {
+				if (p[end] == NUKTA || p[end] == HALANT) {
+					end++;
+				} else if ((p[end] == JOINER || p[end] == NON_JOINER) && p[end - 1] == HALANT) {
+					end++;
+				} else if (devanagari(p[end]) && consonant(p[end]) && (p[end - 1] == HALANT || p[end - 1] == JOINER || p[end - 1] == NON_JOINER)) {
+					end++;
+				} else {
+					break;
+				}
+			}
+		}
+		while (devanagari(p[i]) && end < count && (vowelSign(p[end]) || p[end] == NUKTA)) {
+			end++;
+		}
+		while (devanagari(p[i]) && end < count && ((p[end] >= 0x900 && p[end] <= 0x903) || (p[end] >= 0x951 && p[end] <= 0x954))) {
+			end++;
+		}
+		memmove(p + made, p + i, (end - i) * sizeof(*p));
+		made += devanagari(p[made]) ? syllable(p + made, end - i) : end - i;
+		i = end;
+	}
+	return made;
+}
+
 // The letters in the shapes they have side by side, how many are left
 static uint32_t shape(const uint16_t* text, uint32_t count, struct Letter* to) {
 	uint32_t made = 0;
@@ -109,19 +226,6 @@ static uint32_t shape(const uint16_t* text, uint32_t count, struct Letter* to) {
 			before = c;
 		}
 		to[made++] = (struct Letter) { .code = (uint16_t) c, .way = way };
-		if (c == VOWEL_I) {
-			uint32_t at = made - 1;
-			while (at > 0) {
-				at -= at > 1 && to[at - 1].code == NUKTA ? 2 : 1;
-				if (at < 2 || to[at - 1].code != HALANT) {
-					break;
-				}
-				at--;
-			}
-			struct Letter const vowel = to[made - 1];
-			memmove(to + at + 1, to + at, (made - 1 - at) * sizeof(*to));
-			to[at] = vowel;
-		}
 	}
 	return made;
 }
@@ -219,18 +323,26 @@ static void order(struct Letter* p, uint32_t count) {
 }
 
 uint16_t* scriptText(const uint16_t* text, uint32_t* count) {
-	bool leftward = false, needed = false;
+	bool leftward = false, needed = false, indian = false;
 	for (uint32_t i = 0; i < *count; i++) {
 		unsigned const c = text[i];
 		bool const other = (c >= 0x590 && c < 0x700) || (c >= 0xFB1D && c < 0xFB50);
 		leftward |= other;
-		needed |= other || c == VOWEL_I;
+		indian |= devanagari(c);
+		needed |= other || indian;
 	}
 	struct Letter* const placed = needed ? malloc(*count * sizeof(*placed)) : NULL;
 	if (!placed) {
 		return NULL;
 	}
+	uint16_t* const own = indian ? malloc(*count * sizeof(*own)) : NULL;
+	if (own) {
+		memcpy(own, text, *count * sizeof(*own));
+		text = own;
+		*count = syllables(own, *count);
+	}
 	uint32_t const made = shape(text, *count, placed);
+	free(own);
 	if (leftward) {
 		order(placed, made);
 	}
