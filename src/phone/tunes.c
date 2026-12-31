@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 // Sound files into what sound.c plays: MIDI files (RP-001), MIDP's tone sequences, Nokia's ringing tones,
-// Yamaha's SMAF and WAVE files, and AMR and MP3 ones by way of amr.c and mp3.c. Nothing in them is trusted.
+// iMelody's, Yamaha's SMAF and WAVE files, and AMR and MP3 ones by way of amr.c and mp3.c. Nothing in them is trusted.
 
 #include "phone/amr.h"
 #include "phone/phone.h"
@@ -332,6 +332,140 @@ static bool readRinging(const uint8_t* data, size_t size, struct Tune* tune) {
 		return false;
 	}
 	return finish(&r.w, r.clock >> 20, tune);
+}
+
+// --- iMelody (.imy, version 1.2): a tune written out in letters, a line for each thing it says about it
+
+struct Melody {
+	struct Writer w;
+	const char* at;
+	const char* end;
+	uint64_t clock;             // 2^20ths of the sound clock
+	int beat, style, volume, read;
+};
+
+static int melodyNumber(struct Melody* m, int most) {
+	int n = 0;
+	while (m->at < m->end && *m->at >= '0' && *m->at <= '9') {
+		n = n < 10000 ? n * 10 + *m->at - '0' : n;
+		m->at++;
+	}
+	return n > most ? most : n;
+}
+
+static void melodyVolume(struct Melody* m) {   // after its V
+	if (m->at < m->end && (*m->at == '+' || *m->at == '-')) {
+		m->volume += *m->at++ == '+' ? 1 : -1;
+		m->volume = m->volume < 0 ? 0 : m->volume > 15 ? 15 : m->volume;
+	} else {
+		m->volume = melodyNumber(m, 15);
+	}
+}
+
+// How long the note or rest that ends here is
+static uint64_t melodyLength(struct Melody* m) {
+	int const part = m->at < m->end && *m->at >= '0' && *m->at <= '5' ? *m->at++ - '0' : 2;
+	uint64_t const lasts = (((uint64_t) 240 * SOUND_CLOCK << 20) / (uint64_t) m->beat) >> part;
+	char const more = m->at < m->end ? *m->at : 0;
+	m->at += more == '.' || more == ':' || more == ';';
+	return more == '.' ? lasts * 3 / 2 : more == ':' ? lasts * 7 / 4 : more == ';' ? lasts * 2 / 3 : lasts;
+}
+
+// To the end, or the bracket that ends a part to repeat
+static void melodyPart(struct Melody* m, bool inside) {
+	const char* const from = m->at;
+	int again = -1, octave = 4, sharp = 0;
+	while (m->at < m->end && !m->w.failed && ++m->read < 100000) {
+		char const c = *m->at++;
+		if (c == '*') {
+			octave = melodyNumber(m, 8);
+		} else if (c == '#' || c == '&') {
+			sharp = c == '#' ? 1 : -1;
+		} else if (c >= 'a' && c <= 'g' && !(m->end - m->at >= 5 && !memcmp(m->at - 1, "backo", 5))) {
+			static const int8_t keys[7] = { 9, 11, 0, 2, 4, 5, 7 };
+			int const key = 33 + 12 * octave + keys[c - 'a'] - 9 + 12 + sharp;   // (the lowest octave's A is 55 Hz)
+			uint64_t const lasts = melodyLength(m), sounds = m->style == 1 ? lasts : m->style == 2 ? lasts / 2 : lasts - lasts / 20;
+			if (m->volume && key < 128) {
+				put(&m->w, m->clock >> 20, 0x90, key, m->volume * 8 + 7);
+				put(&m->w, (m->clock + sounds) >> 20, 0x80, key, 0);
+			}
+			m->clock += lasts;
+			octave = 4;   // (it's said for each note)
+			sharp = 0;
+		} else if (c == 'r') {
+			m->clock += melodyLength(m);
+		} else if (c == 'V') {
+			melodyVolume(m);
+		} else if (c == '(' && !inside) {
+			melodyPart(m, true);
+		} else if (c == '@' && inside) {
+			int const times = melodyNumber(m, 255);
+			again = again < 0 ? times ? times - 1 : 0 : again;   // (0 is for ever: it's played once, as whoever plays it repeats it)
+		} else if (c == ')' && inside) {
+			if (again <= 0) {
+				return;
+			}
+			again--;
+			m->at = from;
+		} else if (c == 'l' || c == 'v' || c == 'b') {   // ledon, vibeoff, backon: lights and such
+			while (m->at < m->end && *m->at != 'n' && *m->at != 'f') {
+				m->at++;
+			}
+			m->at += m->at < m->end;
+			m->at += m->at < m->end && *m->at == 'f';
+		}
+	}
+}
+
+static bool readMelody(const uint8_t* data, size_t size, struct Tune* tune) {
+	struct Melody m = { .beat = 120, .volume = 7 };
+	// (A long line goes on in the next, which starts with a space, or a tab: the melody is put in one first)
+	char* const text = malloc(size + 1);
+	size_t length = 0;
+	bool within = false;
+	put(&m.w, 0, 0xC0, 0, 1);
+	for (size_t at = 0; text && at < size;) {
+		size_t to = at;
+		while (to < size && data[to] != '\r' && data[to] != '\n') {
+			to++;
+		}
+		const char* const line = (const char*) data + at;
+		size_t const long_ = to - at;
+		struct Melody said = { .at = line + 5, .end = line + long_ };
+		if (long_ && (*line == ' ' || *line == '\t') && within) {
+			memcpy(text + length, line + 1, long_ - 1);
+			length += long_ - 1;
+		} else if (long_ >= 7 && !memcmp(line, "MELODY:", 7)) {
+			memcpy(text + length, line + 7, long_ - 7);
+			length += long_ - 7;
+			within = true;
+		} else if (long_) {
+			within = false;
+			if (long_ > 5 && !memcmp(line, "BEAT:", 5)) {
+				m.beat = melodyNumber(&said, 900);
+				m.beat = m.beat < 25 ? 25 : m.beat;
+			} else if (long_ > 7 && !memcmp(line, "STYLE:S", 7)) {
+				m.style = line[7] - '0';
+			} else if (long_ > 8 && !memcmp(line, "VOLUME:V", 8)) {
+				said.at = line + 8;
+				said.volume = 7;
+				melodyVolume(&said);
+				m.volume = said.volume;
+			}
+		}
+		at = to + 1;
+	}
+	m.at = text;
+	m.end = text ? text + length : NULL;
+	if (length) {
+		melodyPart(&m, false);
+	}
+	free(text);
+	if (!m.clock) {   // (some only have the phone shake, for as long as their rests: that's a tune too)
+		free(m.w.events);
+		return false;
+	}
+	return finish(&m.w, m.clock >> 20, tune);
 }
 
 // --- WAVE
@@ -1013,6 +1147,9 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 	}
 	if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WAVE", 4)) {
 		return readWave(data, size, tune);
+	}
+	if (size >= 14 && !memcmp(data, "BEGIN:IMELODY", 13)) {
+		return readMelody(data, size, tune);
 	}
 	if (size >= 24 && !memcmp(data, ".snd", 4)) {
 		return readAu(data, size, tune);

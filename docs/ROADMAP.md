@@ -37,6 +37,7 @@ In the order games need them, from what a set of 313 calls:
 - [x] Sound: tones and tone sequences, MIDI, WAV
 - [x] Sound: AMR speech
 - [x] Sound: MP3, which 15 of 600 games have
+- [x] Sound: iMelody, ring tones written out in letters
 - [x] Sound as from a phone's own small speaker, as an option
 - [x] Sound: Yamaha's MMF, two of its three kinds of tune with the FM voices they bring along, and its 4-bit recordings
 - [x] GameCanvas, sprites, tiled layers
