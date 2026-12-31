@@ -3,7 +3,7 @@
 
 package javax.microedition.sensor;
 
-// The phone has one sensor (arq/Tilt), always there or never, so nobody has to be told that it comes or goes
+// The phone has one sensor (arq/Tilt, listed twice), always there or never, so nobody has to be told that it comes or goes
 public final class SensorManager {
     private SensorManager() {
     }

@@ -6,29 +6,35 @@ package arq;
 import javax.microedition.sensor.ChannelInfo;
 import javax.microedition.sensor.SensorInfo;
 
-// The phone's one sensor, for how it's tilted: along the screen to the right, up it, and out of it, in hundredths of a
-// metre per second squared (whole numbers, which some games take without asking)
+// The phone's sensor for how it's tilted: along the screen to the right, up it, and out of it, in hundredths of a
+// metre per second squared (whole numbers, which some games take without asking). Listed after it is the same one again
+// with fractions of metres, as a game can look for that and stop without it
 public final class Tilt implements SensorInfo {
     static final int LARGEST_BUFFER = 256;
     static final int EVERY = 25;   // ms between two samples
 
-    private static final String URL = "sensor:acceleration;contextType=user;model=arqJ2ME";
+    private static final String URL = "sensor:acceleration;contextType=user;model=", WHOLE = "arqJ2ME", FRACTIONS = "arqJ2ME-fractions";
     private static final String[] NAMES = { PROP_MAX_RATE };
-    private static Tilt only;
+    private static Tilt whole, fractions;
 
-    final TiltChannel[] channels = { new TiltChannel("axis_x"), new TiltChannel("axis_y"), new TiltChannel("axis_z") };
+    final TiltChannel[] channels;
+    private final String model;
 
-    private Tilt() {
+    private Tilt(String model) {
+        this.model = model;
+        boolean parts = model == FRACTIONS;
+        channels = new TiltChannel[] { new TiltChannel("axis_x", parts), new TiltChannel("axis_y", parts), new TiltChannel("axis_z", parts) };
     }
 
-    private static synchronized Tilt get() {
-        if (only == null) {
-            only = new Tilt();
+    private static synchronized SensorInfo[] get() {
+        if (whole == null) {
+            whole = new Tilt(WHOLE);
+            fractions = new Tilt(FRACTIONS);
         }
-        return only;
+        return new SensorInfo[] { whole, fractions };
     }
 
-    // It alone when it fits what's asked for (null for anything), or none
+    // Both when they fit what's asked for (null for anything), or none
     public static SensorInfo[] find(String quantity, String contextType) {
         if (contextType != null && !contextType.equals(CONTEXT_TYPE_USER) && !contextType.equals(CONTEXT_TYPE_DEVICE)
                 && !contextType.equals(CONTEXT_TYPE_AMBIENT) && !contextType.equals(CONTEXT_TYPE_VEHICLE)) {
@@ -37,7 +43,7 @@ public final class Tilt implements SensorInfo {
         // (phones disagreed on whether it's the user's or the device's)
         boolean fits = (quantity == null || quantity.equals("acceleration"))
             && (contextType == null || contextType.equals(CONTEXT_TYPE_USER) || contextType.equals(CONTEXT_TYPE_DEVICE));
-        return fits && Phone.tilt(null) ? new SensorInfo[] { get() } : new SensorInfo[0];
+        return fits && Phone.tilt(null) ? get() : new SensorInfo[0];
     }
 
     public static SensorInfo[] find(String url) {
@@ -46,20 +52,31 @@ public final class Tilt implements SensorInfo {
         }
         int end = url.indexOf(';');
         String quantity = url.substring(7, end < 0 ? url.length() : end);
-        String context = null;
+        String context = null, model = null;
         while (end >= 0) {
             int from = end + 1;
             end = url.indexOf(';', from);
             String part = url.substring(from, end < 0 ? url.length() : end);
             if (part.startsWith("contextType=")) {
                 context = part.substring(12);
-            } else if (part.startsWith("model=") && !part.equals("model=arqJ2ME") || part.startsWith("location=")) {
+            } else if (part.startsWith("model=")) {
+                model = part.substring(6);
+            } else if (part.startsWith("location=")) {
                 return new SensorInfo[0];
             } else if (part.indexOf('=') < 0) {
                 throw new IllegalArgumentException();
             }
         }
-        return find(quantity, context);
+        SensorInfo[] all = find(quantity, context);
+        if (model == null || all.length == 0) {
+            return all;
+        }
+        for (int i = 0; i < all.length; i++) {
+            if (all[i].getModel().equals(model)) {
+                return new SensorInfo[] { all[i] };
+            }
+        }
+        return new SensorInfo[0];
     }
 
     public ChannelInfo[] getChannelInfos() {
@@ -83,7 +100,7 @@ public final class Tilt implements SensorInfo {
     }
 
     public String getModel() {
-        return "arqJ2ME";
+        return model;
     }
 
     public Object getProperty(String name) {
@@ -102,7 +119,7 @@ public final class Tilt implements SensorInfo {
     }
 
     public String getUrl() {
-        return URL;
+        return URL + model;
     }
 
     public boolean isAvailabilityPushSupported() {

@@ -11,9 +11,11 @@ final class TiltChannel implements ChannelInfo {
     private static final int LARGEST = 1962;   // twice the earth's pull
 
     private final String name;
+    private final boolean fractions;
 
-    TiltChannel(String name) {
+    TiltChannel(String name, boolean fractions) {
         this.name = name;
+        this.fractions = fractions;
     }
 
     public float getAccuracy() {
@@ -21,11 +23,12 @@ final class TiltChannel implements ChannelInfo {
     }
 
     public int getDataType() {
-        return TYPE_INT;
+        return fractions ? TYPE_DOUBLE : TYPE_INT;
     }
 
     public MeasurementRange[] getMeasurementRanges() {
-        return new MeasurementRange[] { new MeasurementRange(-LARGEST, LARGEST, 1) };
+        double unit = fractions ? 0.01 : 1;
+        return new MeasurementRange[] { new MeasurementRange(-LARGEST * unit, LARGEST * unit, unit) };
     }
 
     public String getName() {
@@ -33,7 +36,7 @@ final class TiltChannel implements ChannelInfo {
     }
 
     public int getScale() {
-        return -2;
+        return fractions ? 0 : -2;
     }
 
     public Unit getUnit() {

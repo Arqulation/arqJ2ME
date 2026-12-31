@@ -3,7 +3,6 @@
 
 package com.nokia.mid.ui;
 
-import arq.Nokia;
 import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
@@ -12,7 +11,7 @@ public class DirectUtils {
     }
 
     public static DirectGraphics getDirectGraphics(Graphics g) {
-        return new Nokia(g);
+        return g;   // (the same one on phones too: a game casts it back)
     }
 
     public static Image createImage(byte[] data, int from, int count) {
