@@ -45,6 +45,10 @@ final class Runner extends Thread implements Shell.Starter {
         start();
     }
 
+    private static boolean isClass(String name) {
+        return name.length() > 0 && Runner.class.getResourceAsStream("/" + name.replace('.', '/') + ".class") != null;
+    }
+
     public static void main(String[] arguments) {
         Vector names = new Vector();
         Vector classes = new Vector();
@@ -53,9 +57,13 @@ final class Runner extends Thread implements Shell.Starter {
             if (line == null) {
                 break;
             }
-            if (part(line, 2).length() > 0) {
+            String start = part(line, 2).replace('/', '.');   // (one has it as in a class file)
+            if (start.length() == 0 && isClass(part(line, 1))) {
+                start = part(line, 1);   // (one lacks the comma after its name)
+            }
+            if (start.length() > 0) {
                 names.addElement(part(line, 0));
-                classes.addElement(part(line, 2).replace('/', '.'));   // (one has it as in a class file)
+                classes.addElement(start);
             }
         }
         Shell.run(new Runner(), names, classes);
