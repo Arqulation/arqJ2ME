@@ -19,8 +19,8 @@ a server that's gone. Few games have been played through by hand. [docs/ROADMAP.
 - **Text fields** take the number keys, as on a phone, the on-screen keyboard, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
 - **Screen and keys:** a game's files don't say which phone it was made for, so it's tried out for a moment when it's
-  loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and ten or more for a few, but
-  only the first time: what was found is kept in `arqJ2ME screens.txt` in the save folder. Settings under System and Input go over both.
+  loaded, for its screen size and its maker's key codes. That takes a second or two on a slow handheld, and ten or more for a few, with
+  "Preparing this game for its first start" on the screen meanwhile, but only the first time: what was found is kept in `arqJ2ME screens.txt` in the save folder. Settings under System and Input go over both.
 - **Kept files:** a few games keep files on the phone, as worlds they've built. Those are in `<game>.files` in the save folder,
   beside the usual save.
 - **Keys in the app:** arrows and Return, F1 and F4 for the soft keys, Escape for the menu.
