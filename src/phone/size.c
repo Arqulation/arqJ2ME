@@ -946,9 +946,9 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	// say so on any that isn't just as wide as theirs
 	// (With a picture seen before, the letters can be pictures too, but the turned screen has to have far more to see)
 	if (stood && (best < 0 || w != h || (few && words == BARE_WORDS)) && (few ? words >= WORDS : words != NOTHING)) {
-		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { h, w } };
+		int const tries[][2] = { { h, w }, { 640, 360 }, { 360, 640 }, { 240, 320 }, { 176, 208 }, { 128, 160 }, { 320, 240 }, { 240, 298 }, { 208, 208 }, { h, w } };
 		for (size_t i = best < 0; i < (few && !boxed ? sizeof(tries) / sizeof(*tries) : 1); i++) {   // (the one turned comes last when it was a guess)
-			bool const common = i > 2 && i < 8;
+			bool const common = i > 2 && i < 9;
 			if (upright && tries[i][0] > tries[i][1]) {
 				continue;
 			}
@@ -1049,7 +1049,7 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	}
 	// (On the trial's screen it asked to be turned: any it doesn't say so on will do, if it does on what was found)
 	if (turn && (known || told ? asks(config, *width, *height) : asks(config, WIDE, HIGH))) {
-		int const tries[][2] = { { *height, *width }, { 640, 360 }, { 320, 240 }, { 400, 240 }, { 240, 320 }, { 360, 640 }, { 176, 208 } };
+		int const tries[][2] = { { *height, *width }, { 640, 360 }, { 320, 240 }, { 400, 240 }, { 240, 320 }, { 360, 640 }, { 176, 208 }, { 208, 208 } };
 		for (size_t i = known || told ? 0 : 1; i < sizeof(tries) / sizeof(*tries); i++) {
 			if (!asks(config, tries[i][0], tries[i][1])) {
 				*width = tries[i][0];
