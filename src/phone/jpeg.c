@@ -95,18 +95,49 @@ static uint8_t within(int32_t v) { return (uint8_t) (v < 0 ? 0 : v > 255 ? 255 :
 
 // The 64 numbers' waves as dots; the rows from "rows" on are all 0
 static void dots(const struct Part* p, int32_t* in, int rows, uint8_t* to) {
-	int32_t half[64];
+	uint32_t size = 0, waved = 0;
 	for (int i = 0; i < 64; i++) {
 		in[i] = in[i] < -32768 ? -32768 : in[i] > 32767 ? 32767 : in[i];
+		size += (uint32_t) (in[i] < 0 ? -in[i] : in[i]);
 	}
-	for (int y = 0; y < 8; y++) {
-		for (int x = 0; x < 8; x++) {
-			int64_t sum = 0;
-			for (int u = 0; u < 8 && y < rows; u++) {
-				sum += (int64_t) in[y * 8 + u] * waves[u][x];
-			}
-			half[y * 8 + x] = (int32_t) ((sum + 512) >> 10);
+	waved = size - (uint32_t) (in[0] < 0 ? -in[0] : in[0]);
+	if (!waved) {   // (one shade)
+		uint8_t const shade = within((int32_t) (((int64_t) ((in[0] * 2896 + 512) >> 10) * 2896 + (1 << 15)) >> 16) + 128);
+		for (uint32_t y = 0; y < 8; y++) {
+			memset(to + y * p->stride, shade, 8);
 		}
+		return;
+	}
+	int32_t half[64];
+	for (int y = 0; y < rows; y++) {
+		int32_t sums[8] = { 0 };   // (8 times 32768 times 4017 fits)
+		for (int u = 0; u < 8; u++) {
+			int32_t const v = in[y * 8 + u];
+			if (v) {
+				for (int x = 0; x < 8; x++) {
+					sums[x] += v * waves[u][x];
+				}
+			}
+		}
+		for (int x = 0; x < 8; x++) {
+			half[y * 8 + x] = (sums[x] + 512) >> 10;
+		}
+	}
+	if (size < 130000) {   // (each half is under 4 times its row's, so these sums fit as well)
+		for (int y = 0; y < 8; y++) {
+			int32_t sums[8] = { 0 };
+			for (int v = 0; v < rows; v++) {
+				for (int x = 0; x < 8; x++) {
+					sums[x] += half[v * 8 + x] * waves[v][y];
+				}
+			}
+			uint8_t* const row = to + (uint32_t) y * p->stride;
+			for (int x = 0; x < 8; x++) {
+				int32_t const v = ((sums[x] + (1 << 15)) >> 16) + 128;
+				row[x] = (uint8_t) (v < 0 ? 0 : v > 255 ? 255 : v);
+			}
+		}
+		return;
 	}
 	for (int x = 0; x < 8; x++) {
 		for (int y = 0; y < 8; y++) {
@@ -384,27 +415,45 @@ static bool start(struct Jpeg* j, const uint8_t* d, size_t size) {
 }
 
 static uint32_t* colors(const struct Jpeg* j) {
-	uint32_t* const out = malloc((size_t) j->width * (size_t) j->height * sizeof(*out));
-	if (!out) {
+	uint32_t const w = (uint32_t) j->width;
+	uint32_t* const out = malloc((size_t) w * (size_t) j->height * sizeof(*out));
+	uint8_t* const lines = malloc((size_t) w * 3);
+	if (!out || !lines) {
+		free(out);
+		free(lines);
 		return NULL;
 	}
+	memset(lines, 128, (size_t) w * 3);
 	uint32_t wide = 0, high = 0;
 	for (int i = 0; i < j->count; i++) {
 		wide = j->parts[i].stride > wide ? j->parts[i].stride : wide;
 		high = j->parts[i].rows > high ? j->parts[i].rows : high;
 	}
 	for (uint32_t y = 0; y < (uint32_t) j->height; y++) {
-		for (uint32_t x = 0; x < (uint32_t) j->width; x++) {
-			int32_t v[3] = { 0, 128, 128 };
-			for (int i = 0; i < j->count; i++) {
-				const struct Part* const p = &j->parts[i];
-				v[i] = p->dots[y * p->rows / high * p->stride + x * p->stride / wide];
+		const uint8_t* v[3] = { lines, lines + w, lines + 2 * w };
+		for (int i = 0; i < j->count; i++) {
+			const struct Part* const p = &j->parts[i];
+			const uint8_t* const from = p->dots + y * p->rows / high * p->stride;
+			uint32_t const times = wide / p->stride;   // (each of its dots is this many wide)
+			if (times == 1) {
+				v[i] = from;
+			} else {
+				uint8_t* const line = lines + (uint32_t) i * w;
+				for (uint32_t x = 0; x < w; x++) {
+					line[x] = from[times == 2 ? x >> 1 : x / times];
+				}
 			}
-			int32_t const l = (v[0] << 16) + 32768, b = v[1] - 128, r = v[2] - 128;
-			out[y * (uint32_t) j->width + x] = 0xFF000000u | (uint32_t) within((l + 91881 * r) >> 16) << 16 |
-				(uint32_t) within((l - 22554 * b - 46802 * r) >> 16) << 8 | within((l + 116130 * b) >> 16);
+		}
+		uint32_t* const row = out + y * w;
+		const uint8_t *const light = v[0], *const blue = v[1], *const red = v[2];
+		for (uint32_t x = 0; x < w; x++) {
+			int32_t const l = (light[x] << 16) + 32768, b = blue[x] - 128, r = red[x] - 128;
+			int32_t const c0 = (l + 91881 * r) >> 16, c1 = (l - 22554 * b - 46802 * r) >> 16, c2 = (l + 116130 * b) >> 16;
+			row[x] = 0xFF000000u | (uint32_t) (c0 < 0 ? 0 : c0 > 255 ? 255 : c0) << 16 | (uint32_t) (c1 < 0 ? 0 : c1 > 255 ? 255 : c1) << 8 |
+				(uint32_t) (c2 < 0 ? 0 : c2 > 255 ? 255 : c2);
 		}
 	}
+	free(lines);
 	return out;
 }
 

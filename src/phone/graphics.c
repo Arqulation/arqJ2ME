@@ -224,7 +224,10 @@ NATIVE(drawRect) {
 
 static uint64_t squareRoot(uint64_t v) {
 	uint64_t root = 0;
-	for (uint64_t bit = 1ull << 62; bit; bit >>= 2) {
+	if (!v) {
+		return 0;
+	}
+	for (uint64_t bit = 1ull << ((63 - __builtin_clzll(v)) & ~1); bit; bit >>= 2) {
 		if (v >= root + bit) {
 			v -= root + bit;
 			root = (root >> 1) + bit;
@@ -317,15 +320,38 @@ NATIVE(arc) {
 		int64_t const in = inset(h, w, h, row);
 		int64_t const beyond = row == 0 || row == h - 1 ? w : most(most(inset(h, w, h, row - 1), inset(h, w, h, row + 1)), in + 1);
 		double const v = (double) (h - 2 * row - 1) / (double) h;
-		for (int64_t i = most(in, s.x0 - x), to = least(w - in, s.x1 - x); i < to; i++) {
+		int64_t const to = least(w - in, s.x1 - x);
+		for (int64_t i = most(in, s.x0 - x); i < to;) {
 			if (!fill && i >= beyond && i < w - beyond) {
+				i = w - beyond;
 				continue;
 			}
-			double const u = (double) (2 * i + 1 - w) / (double) w;
-			bool const afterA = ax * v - ay * u >= -1e-9, beforeB = u * by - v * bx >= -1e-9;
-			if (length <= 180 ? afterA && beforeB && (length < 180 || afterA) : afterA || beforeB) {
-				drawSpan(&s, x + i, x + i + 1, y + row, s.color);
+			int64_t stop = !fill && i < beyond ? least(to, beyond) : to;
+			bool afterA = false, beforeB = false;
+			// Each side of the arc is passed once at the most along a row: where, by halves
+			for (int side = 0; side < 2; side++) {
+				double const c = side ? bx : ax, d = side ? by : ay;
+				#define IN(i) (side ? (double) (2 * (i) + 1 - w) / (double) w * d - v * c >= -1e-9 : c * v - d * ((double) (2 * (i) + 1 - w) / (double) w) >= -1e-9)
+				bool const now = IN(i);
+				if (IN(stop - 1) != now) {
+					int64_t same = i, other = stop - 1;
+					while (other - same > 1) {
+						int64_t const middle = (same + other) / 2;
+						if (IN(middle) == now) {
+							same = middle;
+						} else {
+							other = middle;
+						}
+					}
+					stop = other;
+				}
+				#undef IN
+				*(side ? &beforeB : &afterA) = now;
 			}
+			if (length <= 180 ? afterA && beforeB : afterA || beforeB) {
+				drawSpan(&s, x + i, x + stop, y + row, s.color);
+			}
+			i = stop;
 		}
 	}
 	return NATIVE_OK;
