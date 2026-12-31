@@ -448,7 +448,7 @@ static uint32_t trialKeys(int frame) {
 }
 
 enum Words { NOTHING, NO_WORDS, WORDS, BARE_WORDS };
-enum { MOST_COLORS = 256 };
+enum { MOST_COLORS = 256, MOST_LATE = 8 };
 
 static int colorsOf(const uint32_t* dots, size_t count) {
 	uint32_t seen[MOST_COLORS];
@@ -469,7 +469,7 @@ static int colorsOf(const uint32_t* dots, size_t count) {
 // words: whether that's no more than words, with no picture a quarter as high as the screen, or none at all
 // colors: how many it has there, up to MOST_COLORS
 // painted: how much of it isn't the corner's color, in hundredths
-static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors, int* painted) {
+static bool standsLate(const struct PhoneConfig* config, int width, int height, int late, enum Words* words, int* colors, int* painted) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -486,16 +486,21 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
 	bool same = phone && first && drawn;
 	bool small = true, plain = true;
-	for (int frame = 0; frame < FRAMES && same && !phone->vm->s->exited; frame++) {
+	int since = STILL_FRAMES;
+	for (int frame = 0; frame < since + FRAMES - STILL_FRAMES && same && !phone->vm->s->exited; frame++) {
 		// (The left soft key more than once, too: a question can come late)
 		uint32_t const keys = trialKeys(frame) | (frame >= 300 && (frame + 25) % 50 < 6 ? 1u << KEY_SOFT_LEFT : 0);
 		phoneFrame(phone, &(struct PhoneInput) { .keys = keys }, BUDGET);
-		if (frame == STILL_FRAMES) {
+		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
+		// (What it stays at can come after a logo, or a long wait, and fade in)
+		if (frame == STILL_FRAMES || (!same && late-- > 0)) {
+			same = true;
+			since = frame;
 			memcpy(first, phone->state->screen, pixels * sizeof(*first));
+			memset(drawn, 0, sizeof(*drawn));
 			drawn->watched = true;
 			phone->drawn = drawn;
 		}
-		same = frame <= STILL_FRAMES || !memcmp(first, phone->state->screen, pixels * sizeof(*first));
 	}
 	for (int i = 0; same && i < DRAWN_PICTURES && drawn->pictures[i].count; i++) {
 		small &= drawn->pictures[i].height * 4 < height;
@@ -519,6 +524,10 @@ static bool stands(const struct PhoneConfig* config, int width, int height, enum
 	free(first);
 	free(drawn);
 	return same;
+}
+
+static bool stands(const struct PhoneConfig* config, int width, int height, enum Words* words, int* colors, int* painted) {
+	return standsLate(config, width, height, 0, words, colors, painted);
 }
 
 static bool still(const struct PhoneConfig* config, int width, int height) {
@@ -635,7 +644,7 @@ static bool stated(const struct Package* package, int* width, int* height, bool*
 			return true;
 		}
 	}
-	if (sized(package, "Glu-Screen_Width_Fixed", "Glu-Screen_Height_Fixed", width, height)) {
+	if (sized(package, "Glu-Screen_Width_Fixed", "Glu-Screen_Height_Fixed", width, height) || sized(package, "Device-Display-Width", "Device-Display-Height", width, height)) {
 		return true;
 	}
 	*turned = *upright = false;
@@ -1108,14 +1117,14 @@ static bool dark(const struct PhoneConfig* config, int width, int height, int ro
 	return seen < 5;
 }
 
-// Whether a game stays at a few words on an upright screen, and has far more to see on one that's turned. The words can be
+// Whether a game stays at a few words on this screen, and has far more to see on one that's turned. The words can be
 // drawn with letters of its own, so what they say isn't known
 static bool turnsAway(const struct PhoneConfig* config, int width, int height) {
 	enum Words words;
 	int colors, painted;
 	bool ended;
-	return stands(config, width, height, &words, &colors, &painted) && words >= WORDS && painted <= 15 &&
-		(!stands(config, height, width, &words, &colors, &painted) ? words == NO_WORDS : painted >= 50) && !dark(config, height, width, 0, &ended, NULL) && !ended;
+	return standsLate(config, width, height, MOST_LATE, &words, &colors, &painted) && words >= WORDS && painted <= 15 &&
+		(!standsLate(config, height, width, MOST_LATE, &words, &colors, &painted) ? words == NO_WORDS : painted >= 50) && !dark(config, height, width, 0, &ended, NULL) && !ended;
 }
 
 static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
@@ -1134,7 +1143,7 @@ static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 		*height = wide;
 	}
 	if (!blank || ended) {
-		if (!blank && *width < *height && *height >= 320 && turnsAway(config, *width, *height)) {
+		if (!blank && (*width > *height || (*width < *height && *height >= 320)) && turnsAway(config, *width, *height)) {
 			int const wide = *height;
 			*height = *width;
 			*width = wide;
@@ -1173,6 +1182,12 @@ static bool chosen(const struct PhoneConfig* config, int* width, int* height) {
 		*height = others[second][1];
 		return true;
 	}
+	// (Nothing to see for as long as this: only phones with big screens to touch read that it's for an upright one)
+	if (upright && *width > *height) {
+		*width = 360;
+		*height = 640;
+		return true;
+	}
 	return known;
 }
 
@@ -1197,10 +1212,26 @@ static int picturesOf(const struct Package* package, int width, int height) {
 	return count;
 }
 
+// Whether a game fills 480x360 of a wider screen, time and again, and never all of it
+static bool narrower(const struct PhoneConfig* config) {
+	struct Drawn* const d = calloc(1, sizeof(*d));
+	bool ended, just = false;
+	if (d && !dark(config, 640, 360, 0, &ended, d) && !ended) {
+		for (int i = 0; i < DRAWN_PICTURES; i++) {
+			just |= exactly(&d->fills[i], 480, 360) || exactly(&d->pictures[i], 480, 360);
+		}
+		for (int i = 0; i < DRAWN_PICTURES; i++) {
+			just &= !exactly(&d->fills[i], 640, 360) && !exactly(&d->pictures[i], 640, 360);
+		}
+	}
+	free(d);
+	return just;
+}
+
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = chosen(config, width, height);
 	// (Some wide phones were as high as the commonest, but not as wide)
-	if (*width == 640 && *height == 360 && picturesOf(config->package, 480, 360) > 1 && !picturesOf(config->package, 640, 360)) {
+	if (*width == 640 && *height == 360 && !picturesOf(config->package, 640, 360) && (picturesOf(config->package, 480, 360) > 1 || narrower(config))) {
 		*width = 480;
 		return true;
 	}
