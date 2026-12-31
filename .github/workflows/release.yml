@@ -47,7 +47,8 @@ jobs:
             cmake --build build-$arch -j"$(nproc)" --target arq_j2me_libretro
             core=arq_j2me
             strip -s build-$arch/${core}_libretro.so 2>/dev/null || aarch64-linux-gnu-strip -s build-$arch/${core}_libretro.so
-            zip -j files/${core}_libretro-$version-$arch.zip build-$arch/${core}_libretro.so libretro/${core}_libretro.info
+            zip -j files/${core}_libretro-$version-$arch.zip build-$arch/${core}_libretro.so libretro/${core}_libretro.info \
+              LICENSE LICENSES/*.txt arqulators/LICENSES/OFL-1.1.txt
           done
       - uses: actions/upload-artifact@v4
         with:
