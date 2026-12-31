@@ -31,6 +31,8 @@ struct PhoneInput {
 	uint32_t keys;              // held, a bit for each PhoneKey
 	bool touching;
 	int touchX, touchY;         // on the screen, in its dots
+	int moveX, moveY;           // the pointer, for those without a touch screen: -256 to 256, at most
+	bool tap;                   // it touches the screen where it is
 	uint16_t typed[TYPED];      // characters from a keyboard, 0 after the last
 	int tilt[3];                // from lying flat on its back: more push along x, y and z, in cm/s^2
 };
@@ -55,6 +57,8 @@ struct Voice {
 	uint8_t falling[4];
 };
 
+enum { POINTER_NEW, POINTER_USED, POINTER_AWAY };   // not used so far; used last; the screen itself was touched since
+
 struct PhoneState {
 	int32_t width, height, layout;
 	int32_t permit, parked;     // for the thread that waits for events: one is there; its number from 1, 0 for none
@@ -63,6 +67,7 @@ struct PhoneState {
 	uint32_t keys;
 	int32_t repeatKey, repeatIn;
 	int32_t touching, touchX, touchY;
+	int32_t pointer, pointerX, pointerY;   // which of the POINTER_; where it is, in 256ths of a dot
 	int32_t vibrate;            // frames left
 	int32_t light;
 	int32_t typing;             // there's something to type into on the screen

@@ -183,3 +183,40 @@ void packageSums(const struct Package* package, uint32_t* jar, uint32_t* jad) {
 	*jar = (uint32_t) mz_crc32(MZ_CRC32_INIT, package->jar, package->jarSize);
 	*jad = text ? (uint32_t) mz_crc32(MZ_CRC32_INIT, (const uint8_t*) text, strlen(text)) : 0;
 }
+
+// Whether a class has this name in it: just that, not as a part of another
+static bool has(const uint8_t* d, size_t size, const char* word) {
+	size_t const length = strlen(word);
+	for (size_t at = 3; at + length <= size; at++) {
+		if (d[at] == (uint8_t) *word && d[at - 3] == 1 && !d[at - 2] && d[at - 1] == length && !memcmp(d + at, word, length)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+enum Touch packageTouch(const struct Package* package) {
+	static const char* const keys[] = { "keyPressed", "keyReleased", "keyRepeated", "getKeyStates" };
+	mz_zip_archive zip = { 0 };
+	bool touch = false, key = false;
+	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
+		return TOUCH_NONE;
+	}
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip) && !(key && touch); i++) {
+		mz_zip_archive_file_stat about;
+		if (!mz_zip_reader_file_stat(&zip, i, &about) || about.m_uncomp_size > 1 << 20 || !strstr(about.m_filename, ".class")) {
+			continue;
+		}
+		size_t const size = (size_t) about.m_uncomp_size;
+		uint8_t* const d = malloc(size + 1);
+		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, size, 0)) {
+			touch |= has(d, size, "pointerPressed") || has(d, size, "pointerReleased");
+			for (int k = 0; k < 4 && !key; k++) {
+				key = has(d, size, keys[k]);
+			}
+		}
+		free(d);
+	}
+	mz_zip_reader_end(&zip);
+	return !touch ? TOUCH_NONE : key ? TOUCH_TOO : TOUCH_ONLY;
+}

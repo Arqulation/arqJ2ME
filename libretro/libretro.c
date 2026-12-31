@@ -34,6 +34,9 @@ static bool sensorOn, sensing;
 static int width = 240, height = 320, budget;
 static enum KeyLayout layout;
 static bool arrowsAreNumbers, leftStick, speaker;
+enum { WITH_AUTO, WITH_POINTER, WITHOUT_POINTER };
+static int pointerWith;
+static enum Touch touch;   // what the game has for it
 static int keyboardButton = -1;   // opens the one on the screen, -1 for none
 
 // --- The options
@@ -73,6 +76,11 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_left_stick_dpad", "Left Stick as D-Pad", NULL,
 		"The left stick presses the D-pad too. Off: the game ignores the left stick.",
 		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_j2me_pointer", "Touch Pointer", NULL,
+		"A pointer for touch games, for those without a touch screen. The right stick moves it and R2 touches. "
+		"In a game that's only played by touch, the D-pad and left stick move it too, and A touches. "
+		"Auto: in those, and in touch games for a big screen once the right stick is moved.",
+		NULL, "input", { { "auto", "Auto" }, { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "auto" },
 	{ "arq_j2me_tilt", "Tilt the Phone With", NULL,
 		"For games that are played by tilting the phone. The right stick then tilts it, or the device's own motion sensor when it has one and the stick is let go. "
 		"With Nothing, the phone has no sensor, and such games go by their keys if they can. That applies when a game is loaded.",
@@ -100,6 +108,8 @@ static void readOptions(void) {
 	leftStick = optionChoice(environ_cb, "arq_j2me_left_stick_dpad", whether, sizeof(whether) / sizeof(*whether), 1);
 	static const struct OptionChoice tilts[] = { { "both", TILT_BOTH }, { "stick", TILT_STICK }, { "sensor", TILT_SENSOR }, { "nothing", TILT_NONE } };
 	tiltWith = optionChoice(environ_cb, "arq_j2me_tilt", tilts, sizeof(tilts) / sizeof(*tilts), TILT_BOTH);
+	static const struct OptionChoice pointers[] = { { "auto", WITH_AUTO }, { "enabled", WITH_POINTER }, { "disabled", WITHOUT_POINTER } };
+	pointerWith = optionChoice(environ_cb, "arq_j2me_pointer", pointers, sizeof(pointers) / sizeof(*pointers), WITH_AUTO);
 	static const struct OptionChoice openers[] = { { "r3", RETRO_DEVICE_ID_JOYPAD_R3 }, { "l3", RETRO_DEVICE_ID_JOYPAD_L3 },
 		{ "select", RETRO_DEVICE_ID_JOYPAD_SELECT }, { "disabled", -1 } };
 	keyboardButton = optionChoice(environ_cb, "arq_j2me_osk", openers, sizeof(openers) / sizeof(*openers), RETRO_DEVICE_ID_JOYPAD_R3);
@@ -122,22 +132,39 @@ static const struct { unsigned button; enum PhoneKey key; const char* name; } bu
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
 
+// Whether there's a pointer, which the right stick then moves. Some games only go by touch on a phone that has it, as those
+// with a screen this big do (Canvas.java), and have keys for the others
+static bool pointing(void) {
+	return pointerWith == WITH_POINTER || (pointerWith == WITH_AUTO && (touch == TOUCH_ONLY || (touch == TOUCH_TOO && (width >= 400 || height >= 400))));
+}
+
+// And whether it's on the screen: only once it's been moved, in a game that may do without
+static bool pointerShown(void) {
+	int const used = phone->state->pointer;
+	return pointing() && (used == POINTER_USED || (used == POINTER_NEW && (touch == TOUCH_ONLY || pointerWith == WITH_POINTER)));
+}
+
 // Whether the right stick tilts the phone now, rather than press its keys
-static bool stickTilts(void) { return sensing && tiltWith & TILT_STICK; }
+static bool stickTilts(void) { return sensing && tiltWith & TILT_STICK && !pointing(); }
+
+static bool touches(unsigned button) {
+	return pointing() && ((button == RETRO_DEVICE_ID_JOYPAD_R2 && (touch == TOUCH_ONLY || pointerShown())) || (touch == TOUCH_ONLY && button == RETRO_DEVICE_ID_JOYPAD_A));
+}
+static bool points(unsigned button) { return pointing() && touch == TOUCH_ONLY && button >= RETRO_DEVICE_ID_JOYPAD_UP && button <= RETRO_DEVICE_ID_JOYPAD_RIGHT; }
 
 static void describeInput(void) {
 	static struct retro_input_descriptor names[BUTTONS + 5];
 	size_t n = 0;
 	for (; n < BUTTONS; n++) {
 		names[n] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].button,
-			(int) buttons[n].button == keyboardButton ? "On-Screen Keyboard" : buttons[n].name };
+			(int) buttons[n].button == keyboardButton ? "On-Screen Keyboard" : touches(buttons[n].button) ? "Touch" : pointing() && buttons[n].button == RETRO_DEVICE_ID_JOYPAD_R2 ? "9, Touch with the Pointer" : buttons[n].name };
 	}
 	if (leftStick) {
 		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
 		names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
 	}
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, stickTilts() ? "Tilt Left / Right" : "4 / 6" };
-	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, stickTilts() ? "Tilt Up / Down" : "2 / 8" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, stickTilts() ? "Tilt Left / Right" : pointing() ? "Pointer Left / Right" : "4 / 6" };
+	names[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, stickTilts() ? "Tilt Up / Down" : pointing() ? "Pointer Up / Down" : "2 / 8" };
 	names[n] = (struct retro_input_descriptor) { 0 };
 	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, names);
 }
@@ -266,11 +293,27 @@ static void typeShown(void) {
 // The screen with the keyboard on it: a small phone's twice as large, for the letters to be read
 static uint32_t shown[TALLEST * WIDEST];
 
+// Its tip is where it touches
+static void drawPointer(unsigned w, unsigned h, unsigned scale) {
+	static const char* const rows[] = { "#", "##", "#.#", "#..#", "#...#", "#....#", "#.....#", "#......#", "#.......#", "#....####", "#.#..#", "## #..#", "   #..#", "    ##" };
+	unsigned const size = scale * (height >= 480 || width >= 480 ? 2 : 1);
+	unsigned const left = (unsigned) phone->state->pointerX * scale / 256, top = (unsigned) phone->state->pointerY * scale / 256;
+	for (unsigned y = 0; y < sizeof(rows) / sizeof(*rows) * size && top + y < h; y++) {
+		const char* const row = rows[y / size];
+		for (unsigned x = 0; x < strlen(row) * size && left + x < w; x++) {
+			if (row[x / size] != ' ') {
+				shown[(top + y) * w + left + x] = row[x / size] == '#' ? 0 : phone->state->touching ? 0xFFC040 : 0xFFFFFF;
+			}
+		}
+	}
+}
+
 static void showScreen(void) {
 	int const scale = width < 176 && height <= TALLEST / 2 ? 2 : 1;
 	unsigned const w = (unsigned) (width * scale), h = (unsigned) (height * scale);
 	const uint32_t* picture = phone->state->screen;
-	if (!oskOpen()) {
+	bool const pointer = !oskOpen() && pointerShown();
+	if (!oskOpen() && !pointer) {
 		video_cb(picture, (unsigned) width, (unsigned) height, (size_t) width * sizeof(*picture));
 		return;
 	}
@@ -280,7 +323,11 @@ static void showScreen(void) {
 			shown[y * w + x] = from[x / (unsigned) scale];
 		}
 	}
-	oskDraw32(shown, w, w, h);
+	if (pointer) {
+		drawPointer(w, h, (unsigned) scale);
+	} else {
+		oskDraw32(shown, w, w, h);
+	}
 	video_cb(shown, w, h, w * sizeof(*shown));
 }
 
@@ -335,6 +382,34 @@ static void readTilt(struct PhoneInput* in) {
 	}
 }
 
+// Which way a stick moves the pointer: slowly near the middle, to point at small things
+static void push(struct PhoneInput* in, unsigned index) {
+	enum { DEAD = 0x7FFF / 8 };
+	int const x = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X), y = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y);
+	float const far = sqrtf((float) x * (float) x + (float) y * (float) y) / 0x7FFF;
+	if (far * 0x7FFF > DEAD) {
+		float const speed = 256 * (far < 1 ? far : 1) / 0x7FFF;
+		in->moveX += (int) ((float) x * speed);
+		in->moveY += (int) ((float) y * speed);
+	}
+}
+
+static int within(int move) { return move < -256 ? -256 : move > 256 ? 256 : move; }
+
+static void readPointer(struct PhoneInput* in) {
+	push(in, RETRO_DEVICE_INDEX_ANALOG_RIGHT);
+	in->tap = touches(RETRO_DEVICE_ID_JOYPAD_R2) && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2);
+	if (touch == TOUCH_ONLY) {
+		enum { STEP = 128 };
+		push(in, RETRO_DEVICE_INDEX_ANALOG_LEFT);
+		in->tap |= input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A) != 0;
+		in->moveX += STEP * ((input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) != 0) - (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT) != 0));
+		in->moveY += STEP * ((input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN) != 0) - (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP) != 0));
+	}
+	in->moveX = within(in->moveX);
+	in->moveY = within(in->moveY);
+}
+
 static struct PhoneInput readInput(void) {
 	struct PhoneInput in = { 0 };
 	updateKeyboard();
@@ -347,13 +422,13 @@ static struct PhoneInput readInput(void) {
 		return in;
 	}
 	for (size_t i = 0; i < BUTTONS; i++) {
-		if ((int) buttons[i].button != keyboardButton && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
+		if ((int) buttons[i].button != keyboardButton && !touches(buttons[i].button) && !points(buttons[i].button) && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, buttons[i].button)) {
 			enum PhoneKey const key = buttons[i].key;
 			in.keys |= key >= KEY_UP && key <= KEY_RIGHT ? direction(key, arrowsAreNumbers) : 1u << key;
 		}
 	}
-	in.keys |= leftStick ? stick(stickDpadHeld(input_state_cb, 0), arrowsAreNumbers) : 0;
-	in.keys |= stickTilts() ? 0 : stick(stickToDpad(input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
+	in.keys |= leftStick && !(pointing() && touch == TOUCH_ONLY) ? stick(stickDpadHeld(input_state_cb, 0), arrowsAreNumbers) : 0;
+	in.keys |= stickTilts() || pointing() ? 0 : stick(stickToDpad(input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
 		input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y)), !arrowsAreNumbers);
 	if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
 		int const x = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7FFF;
@@ -361,6 +436,9 @@ static struct PhoneInput readInput(void) {
 		in.touching = true;
 		in.touchX = x < 0 ? 0 : x * width / 0xFFFF < width ? x * width / 0xFFFF : width - 1;
 		in.touchY = y < 0 ? 0 : y * height / 0xFFFF < height ? y * height / 0xFFFF : height - 1;
+	}
+	if (pointing()) {
+		readPointer(&in);
 	}
 	readTilt(&in);
 	return in;
@@ -747,6 +825,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		retro_unload_game();
 		return false;
 	}
+	touch = packageTouch(&package);
 	describeInput();
 	loadFiles(game->path);
 	return true;

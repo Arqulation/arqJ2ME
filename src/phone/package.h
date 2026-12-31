@@ -28,5 +28,8 @@ void packageClose(struct Package* package);
 void packageSums(const struct Package* package, uint32_t* jar, uint32_t* jad);
 // An attribute's value in room, cut to fit; the descriptor's before the manifest's. False when neither has it.
 bool packageAttribute(const struct Package* package, const char* name, char* room, size_t size);
+// Whether it can be played by touch. Only by touch: there's nothing in it that a key could reach
+enum Touch { TOUCH_NONE, TOUCH_TOO, TOUCH_ONLY };
+enum Touch packageTouch(const struct Package* package);
 
 #endif

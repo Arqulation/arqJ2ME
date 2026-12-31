@@ -35,6 +35,13 @@ void phonePost(struct Vm* vm, enum PhoneEventType type, int a, int b) {
 	unpark(vm);
 }
 
+// Along one side of the screen, and not past it
+static int32_t moved(int32_t at, int move, int longest, int size) {
+	enum { ACROSS = 72 };   // frames from end to end of the longer side
+	int32_t const to = at + move * longest / ACROSS;
+	return to < 0 ? 0 : to < size * 256 ? to : size * 256 - 1;
+}
+
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget) {
 	struct PhoneState* const s = phone->state;
 	struct Vm* const vm = phone->vm;
@@ -43,6 +50,8 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 		if (phone->files) {
 			filesCheck(phone->files);
 		}
+		s->pointerX = s->width * 128;
+		s->pointerY = s->height * 128;
 		s->started = 1;
 	}
 	for (int key = 0; key < PHONE_KEYS; key++) {
@@ -60,15 +69,21 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 		phonePost(vm, EVENT_REPEAT, s->repeatKey, 0);
 		s->repeatIn = REPEAT_NEXT;
 	}
-	if (input->touching != (s->touching != 0)) {
-		phonePost(vm, input->touching ? EVENT_TOUCH : EVENT_LIFT, input->touching ? input->touchX : s->touchX, input->touching ? input->touchY : s->touchY);
-	} else if (input->touching && (input->touchX != s->touchX || input->touchY != s->touchY)) {
-		phonePost(vm, EVENT_DRAG, input->touchX, input->touchY);
+	int const longest = s->width > s->height ? s->width : s->height;
+	s->pointerX = moved(s->pointerX, input->moveX, longest, s->width);
+	s->pointerY = moved(s->pointerY, input->moveY, longest, s->height);
+	s->pointer = input->touching ? POINTER_AWAY : input->moveX || input->moveY || input->tap ? POINTER_USED : s->pointer;
+	bool const touching = input->touching || input->tap;
+	int const x = input->touching ? input->touchX : s->pointerX / 256, y = input->touching ? input->touchY : s->pointerY / 256;
+	if (touching != (s->touching != 0)) {
+		phonePost(vm, touching ? EVENT_TOUCH : EVENT_LIFT, touching ? x : s->touchX, touching ? y : s->touchY);
+	} else if (touching && (x != s->touchX || y != s->touchY)) {
+		phonePost(vm, EVENT_DRAG, x, y);
 	}
-	s->touching = input->touching;
-	if (input->touching) {
-		s->touchX = input->touchX;
-		s->touchY = input->touchY;
+	s->touching = touching;
+	if (touching) {
+		s->touchX = x;
+		s->touchY = y;
 	}
 	for (int i = 0; i < TYPED && input->typed[i]; i++) {
 		phonePost(vm, EVENT_TYPED, input->typed[i], 0);
