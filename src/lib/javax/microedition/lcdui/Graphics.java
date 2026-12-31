@@ -3,7 +3,11 @@
 
 package javax.microedition.lcdui;
 
-public class Graphics {
+import arq.Nokia;
+import com.nokia.mid.ui.DirectGraphics;
+
+// (Some games cast it to Nokia's DirectGraphics, and don't ask DirectUtils for one)
+public class Graphics implements DirectGraphics {
     public static final int HCENTER = 1;
     public static final int VCENTER = 2;
     public static final int LEFT = 4;
@@ -329,5 +333,71 @@ public class Graphics {
             throw new IllegalStateException();
         }
         copy(sx + tx, sy + ty, w, h, anchorX(x, w, anchor) + tx, anchorY(y, h, anchor) + ty);
+    }
+
+    // Nokia's part
+    private Nokia nokia;
+
+    private Nokia nokia() {
+        if (nokia == null) {
+            nokia = new Nokia(this);
+        }
+        return nokia;
+    }
+
+    public void setARGBColor(int argb) {
+        color = argb;
+    }
+
+    public int getAlphaComponent() {
+        return color >>> 24;
+    }
+
+    public int getNativePixelFormat() {
+        return nokia().getNativePixelFormat();
+    }
+
+    public void drawImage(Image image, int x, int y, int anchor, int manipulation) {
+        nokia().drawImage(image, x, y, anchor, manipulation);
+    }
+
+    public void drawTriangle(int ax, int ay, int bx, int by, int cx, int cy, int argb) {
+        nokia().drawTriangle(ax, ay, bx, by, cx, cy, argb);
+    }
+
+    public void fillTriangle(int ax, int ay, int bx, int by, int cx, int cy, int argb) {
+        nokia().fillTriangle(ax, ay, bx, by, cx, cy, argb);
+    }
+
+    public void drawPolygon(int[] xs, int fromX, int[] ys, int fromY, int count, int argb) {
+        nokia().drawPolygon(xs, fromX, ys, fromY, count, argb);
+    }
+
+    public void fillPolygon(int[] xs, int fromX, int[] ys, int fromY, int count, int argb) {
+        nokia().fillPolygon(xs, fromX, ys, fromY, count, argb);
+    }
+
+    public void drawPixels(byte[] pixels, byte[] mask, int offset, int scan, int x, int y, int w, int h, int manipulation, int format) {
+        nokia().drawPixels(pixels, mask, offset, scan, x, y, w, h, manipulation, format);
+    }
+
+    public void drawPixels(short[] pixels, boolean transparency, int offset, int scan, int x, int y, int w, int h, int manipulation, int format) {
+        nokia().drawPixels(pixels, transparency, offset, scan, x, y, w, h, manipulation, format);
+    }
+
+    public void drawPixels(int[] pixels, boolean transparency, int offset, int scan, int x, int y, int w, int h, int manipulation, int format) {
+        nokia().drawPixels(pixels, transparency, offset, scan, x, y, w, h, manipulation, format);
+    }
+
+    public void getPixels(byte[] pixels, byte[] mask, int offset, int scan, int x, int y, int w, int h, int format) {
+        nokia().getPixels(pixels, mask, offset, scan, x, y, w, h, format);
+    }
+
+    public void getPixels(short[] pixels, int offset, int scan, int x, int y, int w, int h, int format) {
+        nokia().getPixels(pixels, offset, scan, x, y, w, h, format);
+    }
+
+    public void getPixels(int[] pixels, int offset, int scan, int x, int y, int w, int h, int format) {
+        nokia().getPixels(pixels, offset, scan, x, y, w, h, format);
     }
 }
