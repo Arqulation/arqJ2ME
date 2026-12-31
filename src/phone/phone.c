@@ -7,10 +7,13 @@
 #include "phone/phone.h"
 #include "vm/internal.h"
 
+#include "miniz.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
 enum { REPEAT_FIRST = 30, REPEAT_NEXT = 6 };   // frames a key is held before it repeats, and between repeats
+enum { ANSWER_WITHIN = 45 };                   // frames a game has to show that it took a key
 
 #define NATIVE(name) static enum NativeDone name(struct Vm* vm, int32_t* args)
 #define REF(n) ((Ref) args[n])
@@ -42,6 +45,10 @@ static int32_t moved(int32_t at, int move, int longest, int size) {
 	return to < 0 ? 0 : to < size * 256 ? to : size * 256 - 1;
 }
 
+static uint32_t screenSum(const struct PhoneState* s) {
+	return (uint32_t) mz_crc32(MZ_CRC32_INIT, (const uint8_t*) s->screen, sizeof(*s->screen) * (size_t) s->width * (size_t) s->height);
+}
+
 void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t budget) {
 	struct PhoneState* const s = phone->state;
 	struct Vm* const vm = phone->vm;
@@ -63,6 +70,12 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 				s->repeatIn = REPEAT_FIRST;
 			}
 		}
+	}
+	if (input->touching || input->tap || input->moveX || input->moveY) {
+		s->answerIn = 0;   // what changes now may be for that
+	} else if (input->keys & ~s->keys && !s->answerIn) {
+		s->answerIn = ANSWER_WITHIN;
+		s->before = screenSum(s);
 	}
 	s->keys = input->keys;
 	if (s->keys >> (s->repeatKey & 31) & 1 && --s->repeatIn <= 0) {
@@ -94,6 +107,9 @@ void phoneFrame(struct Phone* phone, const struct PhoneInput* input, int32_t bud
 	s->vibrate -= s->vibrate > 0;
 	vmFrame(vm, budget);
 	soundFrame(phone);
+	if (s->answerIn && !--s->answerIn) {
+		s->unheeded = s->before != screenSum(s) ? 0 : s->unheeded < UNHEEDED_MANY ? s->unheeded + 1 : s->unheeded;
+	}
 }
 
 // --- arq/Phone

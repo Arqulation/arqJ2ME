@@ -79,7 +79,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_j2me_pointer", "Touch Pointer", NULL,
 		"A pointer for touch games, for those without a touch screen. The right stick moves it and R2 touches. "
 		"In a game that's only played by touch, the D-pad and left stick move it too, and A touches. "
-		"Auto: in those, and in touch games for a big screen once the right stick is moved.",
+		"Auto: in those, in touch games for a big screen once the right stick is moved, and in any touch game while it ignores the keys.",
 		NULL, "input", { { "auto", "Auto" }, { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "auto" },
 	{ "arq_j2me_tilt", "Tilt the Phone With", NULL,
 		"For games that are played by tilting the phone. The right stick then tilts it, or the device's own motion sensor when it has one and the stick is let go. "
@@ -132,16 +132,19 @@ static const struct { unsigned button; enum PhoneKey key; const char* name; } bu
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
 
+// Whether the keys pressed lately did nothing, as in a menu that waits for a touch
+static bool unheeded(void) { return !sensing && phone && phone->state->unheeded >= UNHEEDED_MANY; }
+
 // Whether there's a pointer, which the right stick then moves. Some games only go by touch on a phone that has it, as those
 // with a screen this big do (Canvas.java), and have keys for the others
 static bool pointing(void) {
-	return pointerWith == WITH_POINTER || (pointerWith == WITH_AUTO && (touch == TOUCH_ONLY || (touch == TOUCH_TOO && (width >= 400 || height >= 400))));
+	return pointerWith == WITH_POINTER || (pointerWith == WITH_AUTO && (touch == TOUCH_ONLY || (touch == TOUCH_TOO && (width >= 400 || height >= 400 || unheeded()))));
 }
 
 // And whether it's on the screen: only once it's been moved, in a game that may do without
 static bool pointerShown(void) {
 	int const used = phone->state->pointer;
-	return pointing() && (used == POINTER_USED || (used == POINTER_NEW && (touch == TOUCH_ONLY || pointerWith == WITH_POINTER)));
+	return pointing() && (used == POINTER_USED || (used == POINTER_NEW && (touch == TOUCH_ONLY || pointerWith == WITH_POINTER || unheeded())));
 }
 
 // Whether the right stick tilts the phone now, rather than press its keys
@@ -568,8 +571,10 @@ void retro_run(void) {
 		readOptions();
 		describeInput();
 	}
-	if (sensing != (phone->state->sensing != 0)) {
-		sensing = !sensing;
+	static bool offered;
+	if (sensing != (phone->state->sensing != 0) || offered != unheeded()) {
+		sensing = phone->state->sensing != 0;
+		offered = unheeded();
 		describeInput();
 	}
 	useSensor(sensing && tiltWith & TILT_SENSOR);

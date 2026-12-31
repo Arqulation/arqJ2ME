@@ -217,8 +217,86 @@ static bool has(const uint8_t* d, size_t size, const char* word) {
 	return false;
 }
 
+static uint32_t big(const uint8_t* p, int bytes) {
+	uint32_t v = 0;
+	while (bytes--) {
+		v = v << 8 | *p++;
+	}
+	return v;
+}
+
+// Whether a class reads keys itself: one of its methods for them does something. Some games for touch screens have them
+// empty, or have them in classes that are no screen and that nothing passes a key to. True for a class that can't be read
+static bool readsKeys(const uint8_t* d, size_t size) {
+	static const char* const keys[] = { "keyPressed", "keyReleased", "keyRepeated" };
+	const uint8_t* const end = d + size;
+	const uint8_t* p = d + 10;
+	size_t const count = size > 24 ? big(d + 8, 2) : 0;
+	const uint8_t** const names = calloc(count + 1, sizeof(*names));   // each constant's place
+	bool reads = true;
+	if (!names || !count) {
+		goto out;
+	}
+	#define NEEDS(bytes) if ((size_t) (end - p) < (size_t) (bytes)) goto out
+	#define NAMED(index, word) ((index) < count && names[index] && *names[index] == 1 && big(names[index] + 1, 2) == sizeof(word) - 1 && !memcmp(names[index] + 3, word, sizeof(word) - 1))
+	for (size_t i = 1; i < count; i++) {
+		static const uint8_t sizes[19] = { 0, 3, 0, 5, 5, 9, 9, 3, 3, 5, 5, 5, 5, 0, 0, 4, 3, 5, 5 };
+		NEEDS(3);
+		int const kind = *p;
+		size_t const length = kind < 19 ? sizes[kind] + (kind == 1 ? big(p + 1, 2) : 0) : 0;
+		if (!length) {
+			goto out;
+		}
+		NEEDS(length);
+		names[i] = p;
+		p += length;
+		i += kind == 5 || kind == 6;
+	}
+	NEEDS(8);
+	size_t const above = big(p + 4, 2);
+	size_t const aboveName = above < count && names[above] && *names[above] == 7 ? big(names[above] + 1, 2) : 0;
+	if (NAMED(aboveName, "java/lang/Object")) {
+		reads = false;
+		goto out;
+	}
+	size_t const interfaces = big(p + 6, 2);
+	p += 8;
+	NEEDS(2 * interfaces);
+	p += 2 * interfaces;
+	for (int methods = 0; methods < 2; methods++) {
+		NEEDS(2);
+		uint32_t members = big(p, 2);
+		for (p += 2; members--;) {
+			NEEDS(8);
+			size_t const name = big(p + 2, 2), type = big(p + 4, 2);
+			uint32_t attributes = big(p + 6, 2);
+			bool key = false;
+			for (int k = 0; k < 3 && methods; k++) {
+				size_t const length = strlen(keys[k]);
+				key |= name < count && names[name] && *names[name] == 1 && big(names[name] + 1, 2) == length && !memcmp(names[name] + 3, keys[k], length);
+			}
+			key = key && NAMED(type, "(I)V");
+			for (p += 8; attributes--;) {
+				NEEDS(6);
+				size_t const kind = big(p, 2), length = big(p + 2, 4);
+				p += 6;
+				NEEDS(length);
+				if (key && NAMED(kind, "Code") && length >= 9 && !(big(p + 4, 4) == 1 && p[8] == 0xB1)) {   // more than a return
+					goto out;
+				}
+				p += length;
+			}
+		}
+	}
+	reads = false;
+	#undef NEEDS
+	#undef NAMED
+out:
+	free(names);
+	return reads;
+}
+
 enum Touch packageTouch(const struct Package* package) {
-	static const char* const keys[] = { "keyPressed", "keyReleased", "keyRepeated", "getKeyStates" };
 	mz_zip_archive zip = { 0 };
 	bool touch = false, key = false;
 	if (!mz_zip_reader_init_mem(&zip, package->jar, package->jarSize, 0)) {
@@ -233,9 +311,7 @@ enum Touch packageTouch(const struct Package* package) {
 		uint8_t* const d = malloc(size + 1);
 		if (d && mz_zip_reader_extract_to_mem(&zip, i, d, size, 0)) {
 			touch |= has(d, size, "pointerPressed") || has(d, size, "pointerReleased");
-			for (int k = 0; k < 4 && !key; k++) {
-				key = has(d, size, keys[k]);
-			}
+			key = key || has(d, size, "getKeyStates") || readsKeys(d, size);
 		}
 		free(d);
 	}

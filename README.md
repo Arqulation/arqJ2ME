@@ -27,7 +27,8 @@ save states. Each ran for three minutes with keys at random without a crash; few
 - **Sticks:** the left one presses the directions, unless **Left Stick as D-Pad**, under Input, is off. The right one presses
   2, 4, 6 and 8.
 - **Touch:** in a game that's only played by touch, the sticks or the D-pad move a pointer, and A or R2 touches. In other touch games
-  for a big screen, moving the right stick brings it up, and R2 touches. **Touch Pointer**, under Input, has it in any game, or in none.
+  for a big screen, moving the right stick brings it up, and R2 touches. It also comes up in any touch game that ignores a few key
+  presses in a row, as a menu that waits for a tap does. **Touch Pointer**, under Input, has it in any game, or in none.
 - **Tilting:** in a game played by tilting the phone, the right stick tilts it, or the device's own motion sensor while the stick is
   let go. **Tilt the Phone With**, under Input, picks one of them, or neither.
 - **Sound From**, under Audio, makes it sound as from the small speaker of a phone.

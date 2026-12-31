@@ -57,6 +57,7 @@ struct Voice {
 	uint8_t falling[4];
 };
 
+enum { UNHEEDED_MANY = 4 };   // a game that takes touches as well may be waiting for one by then
 enum { POINTER_NEW, POINTER_USED, POINTER_AWAY };   // not used so far; used last; the screen itself was touched since
 
 struct PhoneState {
@@ -68,6 +69,8 @@ struct PhoneState {
 	int32_t repeatKey, repeatIn;
 	int32_t touching, touchX, touchY;
 	int32_t pointer, pointerX, pointerY;   // which of the POINTER_; where it is, in 256ths of a dot
+	int32_t unheeded, answerIn;            // how often in a row a key did nothing to the screen; frames left to see if one does
+	uint32_t before;                       // the screen's sum when it was pressed
 	int32_t vibrate;            // frames left
 	int32_t light;
 	int32_t typing;             // there's something to type into on the screen
