@@ -590,8 +590,27 @@ static void makeAhead(const struct PhoneConfig* config, const struct Job* jobs, 
 	}
 }
 
-// What mostly follows once a size seems right
+static bool wholeOf(const struct PhoneConfig* config, int* width, int* height);
+
+// What mostly follows once a size seems right. The keys take longest, so they're first: on the screen it's most likely to end
+// at, as a wide one that's lower than the big phones' is often turned, and a bigger one that it has pictures for is taken
 static void lookAhead(const struct PhoneConfig* config, int w, int h) {
+	int wide = w, high = h;
+	if (wholeOf(config, &wide, &high)) {
+		struct Job const jobs[] = {
+			{ MAKER, wide, high, 0 }, { DARK, wide, high, 0 }, { STANDS, w, h, 0 }, { DARK, w, h, 0 }, { STANDS, wide, high, 0 }, { STANDS, w, h, MOST_LATE },
+			{ STANDS, h, w, 0 }, { STANDS, wide, high, MOST_LATE }, { MAKER, w, h, 0 },
+		};
+		makeAhead(config, jobs, sizeof(jobs) / sizeof(*jobs));
+		return;
+	}
+	if (w > h && h < 240) {
+		struct Job const jobs[] = {
+			{ MAKER, w, h, 0 }, { MAKER, h, w, 0 }, { DARK, w, h, 0 }, { STANDS, w, h, 0 }, { STANDS, h, w, 0 }, { DARK, h, w, 0 }, { STANDS, w, h, MOST_LATE },
+		};
+		makeAhead(config, jobs, sizeof(jobs) / sizeof(*jobs));
+		return;
+	}
 	struct Job const jobs[] = {
 		{ MAKER, w, h, 0 }, { STANDS, w, h, 0 }, { DARK, w, h, 0 }, { STANDS, w, h, MOST_LATE }, { STANDS, h, w, 0 },
 	};
@@ -1533,7 +1552,7 @@ static bool narrower(const struct PhoneConfig* config) {
 }
 
 // Whether a game has pictures of the whole of a bigger screen, more than one and more than of the one that was found for it
-static bool painted(const struct PhoneConfig* config, int* width, int* height) {
+static bool wholeOf(const struct PhoneConfig* config, int* width, int* height) {
 	static const int whole[][2] = { { 176, 208 }, { 176, 220 }, { 208, 208 }, { 208, 320 }, { 220, 176 }, { 240, 320 }, { 320, 240 }, { 240, 400 }, { 400, 240 },
 		{ 240, 432 }, { 320, 480 }, { 480, 320 }, { 352, 416 }, { 360, 640 }, { 640, 360 }, { 480, 800 }, { 800, 480 } };
 	enum { SCREENS = sizeof(whole) / sizeof(*whole) };
@@ -1566,24 +1585,34 @@ static bool painted(const struct PhoneConfig* config, int* width, int* height) {
 			best = k;
 		}
 	}
+	if (best >= 0) {
+		*width = whole[best][0];
+		*height = whole[best][1];
+	}
+	return best >= 0;
+}
+
+static bool painted(const struct PhoneConfig* config, int* width, int* height) {
+	int w = *width, h = *height;
+	if (!wholeOf(config, &w, &h)) {
+		return false;
+	}
 	// (Not when it still draws a picture as big as the smaller one, from the corner on: it has them for several phones)
 	bool ended = false, corner = false;
-	struct Drawn* const d = best >= 0 ? calloc(1, sizeof(*d)) : NULL;
-	if (d) {
-		lookAhead(config, whole[best][0], whole[best][1]);
-	}
-	bool const fits = d && !dark(config, whole[best][0], whole[best][1], 0, &ended, d) && !ended;
+	struct Drawn* const d = calloc(1, sizeof(*d));
+	lookAhead(config, w, h);
+	bool const fits = d && !dark(config, w, h, 0, &ended, d) && !ended;
 	for (int i = 0; fits && i < DRAWN_PICTURES; i++) {
 		corner |= d->pictures[i].count && !d->pictures[i].x && !d->pictures[i].y && exactly(&d->pictures[i], *width, *height);
 	}
 	free(d);
 	enum Words words;
 	int colors, here;
-	if (!fits || corner || (stands(config, whole[best][0], whole[best][1], &words, &colors, &here) && colors <= 4)) {
+	if (!fits || corner || (stands(config, w, h, &words, &colors, &here) && colors <= 4)) {
 		return false;
 	}
-	*width = whole[best][0];
-	*height = whole[best][1];
+	*width = w;
+	*height = h;
 	return true;
 }
 
