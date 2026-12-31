@@ -120,7 +120,7 @@ public class Image {
         }
         int[] dots = new int[width * height];
         for (int i = 0; i < dots.length; i++) {
-            int c = data[i] & 255;
+            int c = i < data.length ? data[i] & 255 : 0xc0;   // (a game with two dots in a byte lacks the last of 3x3)
             if (c != 0xc0) {
                 dots[i] = 0xff000000 | (c >> 5) * 255 / 7 << 16 | (c >> 2 & 7) * 255 / 7 << 8 | (c & 3) * 85;
             }
