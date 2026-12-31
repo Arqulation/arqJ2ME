@@ -190,14 +190,19 @@ static uint32_t stick(unsigned held, bool numbers) {
 static uint16_t typed[TYPED];
 static int typedCount;
 static uint32_t typedKeys;   // and the keys that aren't letters, held on it
+static uint32_t told[(RETROK_LAST + 31) / 32];   // the keys down that the frontend has told of itself
+
+static const struct { unsigned code; enum PhoneKey key; } typedOthers[] = { { RETROK_UP, KEY_UP }, { RETROK_DOWN, KEY_DOWN },
+	{ RETROK_LEFT, KEY_LEFT }, { RETROK_RIGHT, KEY_RIGHT }, { RETROK_F1, KEY_SOFT_LEFT }, { RETROK_F4, KEY_SOFT_RIGHT } };
 
 static void RETRO_CALLCONV keyboard(bool down, unsigned code, uint32_t character, uint16_t modifiers) {
 	(void) modifiers;
-	static const struct { unsigned code; enum PhoneKey key; } others[] = { { RETROK_UP, KEY_UP }, { RETROK_DOWN, KEY_DOWN },
-		{ RETROK_LEFT, KEY_LEFT }, { RETROK_RIGHT, KEY_RIGHT }, { RETROK_F1, KEY_SOFT_LEFT }, { RETROK_F4, KEY_SOFT_RIGHT } };
-	for (size_t i = 0; i < sizeof(others) / sizeof(*others); i++) {
-		if (others[i].code == code) {
-			typedKeys = down ? typedKeys | 1u << others[i].key : typedKeys & ~(1u << others[i].key);
+	if (code < RETROK_LAST) {
+		told[code / 32] = down ? told[code / 32] | 1u << code % 32 : told[code / 32] & ~(1u << code % 32);
+	}
+	for (size_t i = 0; i < sizeof(typedOthers) / sizeof(*typedOthers); i++) {
+		if (typedOthers[i].code == code) {
+			typedKeys = down ? typedKeys | 1u << typedOthers[i].key : typedKeys & ~(1u << typedOthers[i].key);
 			return;
 		}
 	}
@@ -216,6 +221,7 @@ static void askForKeyboard(bool now) {
 		asked = now;
 		typedCount = 0;
 		typedKeys = 0;
+		memset(told, 0, sizeof(told));
 		environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &callback);
 	}
 }
@@ -273,6 +279,30 @@ static void pressShown(const struct OskKey* key) {
 	}
 }
 
+static bool polled(unsigned code) {
+	return !(told[code / 32] >> code % 32 & 1) && input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, code);
+}
+
+// In netplay the frontend doesn't tell of the keys, as each player's have to reach every device in the same frame. They're
+// asked for, and are those of the letters on the screen
+static bool shifted;
+static void pollKeyboard(void) {
+	shifted = false;
+	if (!phone->state->typing) {
+		return;
+	}
+	for (unsigned i = 0; i < LETTER_KEYS; i++) {
+		uint32_t const c = letterKeys[i].code & 0xFFFF;
+		if (letterKeys[i].target == OSK_LETTER && polled(c == '\n' ? RETROK_RETURN : c)) {   // (the others' codes are their characters)
+			shownLetters |= (uint64_t) 1 << i;
+			shifted |= polled(RETROK_LSHIFT) || polled(RETROK_RSHIFT);
+		}
+	}
+	for (size_t i = 0; i < sizeof(typedOthers) / sizeof(*typedOthers); i++) {
+		shownKeys |= polled(typedOthers[i].code) ? 1u << typedOthers[i].key : 0;
+	}
+}
+
 static void type(uint32_t c) {
 	if (typedCount < TYPED) {
 		typed[typedCount++] = (uint16_t) c;
@@ -286,7 +316,7 @@ static void typeShown(void) {
 	for (unsigned i = 0; i < LETTER_KEYS; i++) {
 		bool const deletes = (letterKeys[i].code & 0xFFFF) == '\b';
 		if (pressed >> i & 1) {
-			type(oskHeld(OSK_SHIFT, 0) ? letterKeys[i].code >> 16 : letterKeys[i].code & 0xFFFF);
+			type(oskHeld(OSK_SHIFT, 0) || shifted ? letterKeys[i].code >> 16 : letterKeys[i].code & 0xFFFF);
 			letters.repeat = deletes ? DELETE_DELAY : letters.repeat;
 		} else if (deletes && shownLetters >> i & 1 && letters.repeat && !--letters.repeat) {
 			type('\b');
@@ -346,6 +376,7 @@ static void updateKeyboard(void) {
 		oskUpdate(oskButtons(input_state_cb, 0, toggle));
 		oskForEachDown(pressShown);
 	}
+	pollKeyboard();
 	typeShown();
 }
 
