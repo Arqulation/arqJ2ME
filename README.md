@@ -37,7 +37,7 @@ a server that's gone. Few games have been played through by hand. [docs/ROADMAP.
 
 - The screen size is a guess for games that fit any screen. Some made for a small phone get a bigger one and look tiny in it, and a few
   get one that's too small and cuts pictures off. **Screen Size**, under System, sets it by hand.
-- Music in AAC, AMR-WB, WMA or LG's own format is silent. Few games have it.
+- Sound in AMR-WB, QCP, WMA, PMD or MCDF is silent. Few games have it.
 - Games in 3D with JSR 184 are new here. Most of the 160 tried so far draw as they should, but few have been played far. So do most of the 140 tried that use Mascot Capsule, with models of versions 3 to 5. A phone maker's own 3D doesn't run.
 - Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
   them.
@@ -71,6 +71,8 @@ The phone's text is drawn with Inter. Its Chinese, Japanese and Korean letters
 (`src/phone/letters.bin`) are made from Noto Sans CJK (© 2014-2021 Adobe), and its Hebrew, Arabic, Thai and Devanagari
 ones (`src/phone/scripts.ttf`) from Noto Sans (© The Noto Project Authors). All are under the SIL Open Font License 1.1
 (`arqulators/LICENSES/OFL-1.1.txt`).
+
+AAC sound is read by FAAD2 (`deps/faad2`), under GPL-2.0-or-later. Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 
 MP3 sound is read by dr_mp3 (`arqulators/deps/audio`), by David Reid, based on minimp3: public domain or MIT-0.
 

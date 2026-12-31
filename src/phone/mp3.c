@@ -24,8 +24,6 @@
 #pragma GCC diagnostic pop
 #endif
 
-enum { MOST = 3 << 19 };   // samples kept: 36 s at 44.1 kHz. A longer one is kept at half the rate, or a quarter
-
 // Layer 3, and a rate and bits that there are
 static bool isFrame(const uint8_t* d) {
 	return d[0] == 0xFF && (d[1] & 0xE6) == 0xE2 && (d[1] & 0x18) != 8 && d[2] >> 4 != 15 && (d[2] & 12) != 12;
@@ -34,14 +32,7 @@ static bool isFrame(const uint8_t* d) {
 // Where the first frame is: after the tags, and what some have there: zeros, or a frame of the encoder's own notes that
 // has lost its start
 static size_t firstFrame(const uint8_t* data, size_t size) {
-	size_t at = 0;
-	while (size - at >= 10 && !memcmp(data + at, "ID3", 3)) {
-		size_t const tag = 10 + ((size_t) (data[at + 6] & 127) << 21 | (size_t) (data[at + 7] & 127) << 14 | (size_t) (data[at + 8] & 127) << 7 | (data[at + 9] & 127));
-		if (tag >= size - at) {
-			return size;
-		}
-		at += tag;
-	}
+	size_t at = pastTags(data, size);
 	size_t const end = at + 4096;
 	while ((at || !data[0]) && at < end && size - at >= 4 && !isFrame(data + at)) {
 		at++;
@@ -58,10 +49,8 @@ bool phoneMp3(const uint8_t* data, size_t size, struct Tune* tune) {
 	}
 	drmp3dec* const decoder = malloc(sizeof(*decoder));
 	int16_t* const pcm = malloc(DRMP3_MAX_SAMPLES_PER_FRAME * sizeof(*pcm));
-	int16_t* const out = malloc((MOST + DRMP3_MAX_SAMPLES_PER_FRAME) * sizeof(*out));
-	size_t count = 0;
-	int rate = 0, each = 1, sum = 0, summed = 0;   // each: how many samples go into one that's kept
-	if (decoder && pcm && out) {
+	struct Recording kept = { 0 };
+	if (decoder && pcm) {
 		drmp3dec_init(decoder);
 		while (at < size) {
 			drmp3dec_frame_info info = { 0 };
@@ -73,33 +62,13 @@ bool phoneMp3(const uint8_t* data, size_t size, struct Tune* tune) {
 			if (got <= 0 || info.channels < 1 || info.channels > 2 || info.sample_rate < 8000) {
 				continue;
 			}
-			rate = rate ? rate : info.sample_rate;
-			for (int i = 0; i < got; i++) {
-				sum += info.channels == 2 ? (pcm[2 * i] + pcm[2 * i + 1]) / 2 : pcm[i];
-				if (++summed >= each) {
-					out[count++] = (int16_t) (sum / summed);
-					sum = summed = 0;
-				}
-			}
-			if (count >= MOST) {
-				if (each == 4) {
-					break;
-				}
-				for (size_t i = 0; i < count / 2; i++) {
-					out[i] = (int16_t) ((out[2 * i] + out[2 * i + 1]) / 2);
-				}
-				count /= 2;
-				each *= 2;
+			if (!keepSound(&kept, pcm, got, info.channels, info.sample_rate)) {
+				break;
 			}
 		}
 	}
+	bool const good = keptSound(&kept, tune);
 	free(decoder);
 	free(pcm);
-	if (!count) {
-		free(out);
-		return false;
-	}
-	rate /= each;
-	*tune = (struct Tune) { .data = (uint8_t*) out, .size = count * 2, .recorded = true, .rate = rate, .ms = (int32_t) ((uint64_t) count * 1000 / (unsigned) rate) };
-	return true;
+	return good;
 }

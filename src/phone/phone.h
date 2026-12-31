@@ -185,6 +185,13 @@ enum TuneKind { TUNE_ANY, TUNE_TONES };
 struct Tune { uint8_t* data; size_t size; bool recorded; int32_t rate, ms; };
 bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune);
 bool phoneMp3(const uint8_t* data, size_t size, struct Tune* tune);   // (mp3.c)
+bool phoneAac(const uint8_t* data, size_t size, struct Tune* tune);   // (aac.c) one that has its own frame headers
+bool phoneAacFrames(const uint8_t* config, size_t configSize, const uint8_t* frames, size_t size, struct Tune* tune);   // each after its length, 4 bytes
+// A recording on its way in (recording.c), all in one channel. each: how many samples go into one that's kept. False once it's full
+struct Recording { int16_t* out; size_t count; int rate, each, sum, summed; };
+size_t pastTags(const uint8_t* data, size_t size);   // where a recording starts, after its name and so on
+bool keepSound(struct Recording* r, const int16_t* pcm, int count, int channels, int rate);
+bool keptSound(struct Recording* r, struct Tune* tune);
 // GSM speech in blocks of 65 bytes, each 320 samples to out (gsm.c); how many in all
 enum { GSM_BYTES = 65, GSM_SAMPLES = 320 };
 size_t phoneGsm(const uint8_t* data, size_t size, int16_t* out);

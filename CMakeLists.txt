@@ -35,14 +35,23 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc
 	COMMAND ${CMAKE_COMMAND} "-DFONTS=${fonts}/Inter-Medium.otf|${fonts}/Inter-SemiBold.otf|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/scripts.ttf" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc -P ${fonts}/embed.cmake
 	DEPENDS ${fonts}/Inter-Medium.otf ${fonts}/Inter-SemiBold.otf ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/scripts.ttf ${fonts}/embed.cmake VERBATIM)
 
+# FAAD2's AAC decoder, working in whole numbers, without the kinds no phone's games had
+file(GLOB faad2 ${CMAKE_CURRENT_SOURCE_DIR}/deps/faad2/libfaad/*.c)
+add_library(faad2 STATIC ${faad2})
+target_include_directories(faad2 PUBLIC deps/faad2/include PRIVATE deps/faad2/libfaad)
+target_compile_definitions(faad2 PRIVATE FIXED_POINT LC_ONLY_DECODER DISABLE_PS FAAD_PLAIN_C PACKAGE_VERSION="2.11.4" STDC_HEADERS=1 HAVE_STDINT_H=1
+	HAVE_INTTYPES_H=1 HAVE_STRING_H=1)
+# (Sums in it go past 32 bits with a damaged file: they wrap around, on every host)
+target_compile_options(faad2 PRIVATE -O2 -w -fwrapv)
+
 # The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
 add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
 	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c src/phone/package.c src/phone/phone.c src/phone/graphics.c
-	src/phone/fonts.c src/phone/scripts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/bitmaps.c src/phone/seen.c src/phone/store.c src/phone/files.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/mp3.c src/phone/gsm.c src/phone/nokia.c src/phone/render.c
+	src/phone/fonts.c src/phone/scripts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/bitmaps.c src/phone/seen.c src/phone/store.c src/phone/files.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/mp3.c src/phone/aac.c src/phone/recording.c src/phone/gsm.c src/phone/nokia.c src/phone/render.c
 	${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc)
 target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators arqulators/deps/libchdr/deps/miniz-3.1.1 arqulators/app ${CMAKE_CURRENT_BINARY_DIR})
 find_package(Threads REQUIRED)
-target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC Threads::Threads m)
+target_link_libraries(arq_j2me PRIVATE miniz faad2 arqulators-common PUBLIC Threads::Threads m)
 # (Java's arithmetic is the same on every host: no fused multiply-add, no x87)
 target_compile_options(arq_j2me PRIVATE -O3 -falign-functions=64 -ffp-contract=off)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i.86|x86)$")

@@ -1101,7 +1101,52 @@ static bool readSpeech(const uint8_t* data, size_t size, struct Tune* tune) {
 	return true;
 }
 
-// Its AMR speech, put together as in a file of that kind
+// One part of what says how a track's to be read: which kind it is, and where it ends
+static const uint8_t* partOf(const uint8_t* at, const uint8_t* end, int* kind, const uint8_t** last) {
+	size_t length = 0;
+	if (end - at < 2) {
+		return NULL;
+	}
+	*kind = *at++;
+	for (int i = 0; i < 4 && at < end; i++) {
+		length = length << 7 | (*at & 127);
+		if (!(*at++ & 128)) {
+			break;
+		}
+	}
+	*last = length < (size_t) (end - at) ? at + length : end;
+	return at;
+}
+
+// Where an AAC track says how it's been made
+static const uint8_t* aacConfig(const uint8_t* sample, const uint8_t* end, size_t* size) {
+	// (After what every sound track has. A file that comes from a Mac can have more, or it one box further in)
+	int const version = end - sample >= 18 ? sample[16] << 8 | sample[17] : 0;
+	const uint8_t* at = sample + 36 + (version == 1 ? 16 : version == 2 ? 36 : 0);
+	const uint8_t* last = end;
+	const uint8_t* in = at < end ? boxIn(at, end, "esds", &last) : NULL;
+	if (!in && at < end) {
+		const uint8_t* waveEnd = end;
+		const uint8_t* const wave = boxIn(at, end, "wave", &waveEnd);
+		in = wave ? boxIn(wave, waveEnd, "esds", &last) : NULL;
+	}
+	int kind = 0;
+	if (!in || last - in < 4 || !(in = partOf(in + 4, last, &kind, &last)) || kind != 3 || last - in < 3) {
+		return NULL;
+	}
+	int const more = in[2];
+	in += 3 + (more & 128 ? 2 : 0) + (more & 32 ? 2 : 0);
+	if (more & 64 || in >= last || !(in = partOf(in, last, &kind, &last)) || kind != 4 || last - in < 13 || (in[0] != 0x40 && (in[0] < 0x66 || in[0] > 0x68))) {
+		return NULL;
+	}
+	if (!(in = partOf(in + 13, last, &kind, &last)) || kind != 5) {
+		return NULL;
+	}
+	*size = (size_t) (last - in);
+	return in;
+}
+
+// Its AMR speech, put together as in a file of that kind, or its AAC
 static bool read3gp(const uint8_t* data, size_t size, struct Tune* tune) {
 	const uint8_t* moovEnd = NULL;
 	const uint8_t* track = boxIn(data, data + size, "moov", &moovEnd);
@@ -1115,13 +1160,20 @@ static bool read3gp(const uint8_t* data, size_t size, struct Tune* tune) {
 		const uint8_t* const sizes = boxIn(table, e, "stsz", &sizesEnd);     // of the samples: one for all, or 0 and each one's
 		const uint8_t* const runs = boxIn(table, e, "stsc", &runsEnd);       // from which chunk on, how many samples a chunk has
 		const uint8_t* const chunks = boxIn(table, e, "stco", &chunksEnd);   // where they are in the file
-		if (!kind || kindEnd - kind < 16 || memcmp(kind + 12, "samr", 4) || !sizes || sizesEnd - sizes < 12 || !runs || runsEnd - runs < 20 || !chunks || chunksEnd - chunks < 8) {
+		if (!kind || kindEnd - kind < 16 || !sizes || sizesEnd - sizes < 12 || !runs || runsEnd - runs < 20 || !chunks || chunksEnd - chunks < 8) {
+			continue;
+		}
+		bool const speech = !memcmp(kind + 12, "samr", 4);
+		size_t configSize = 0;
+		const uint8_t* const config = !speech && !memcmp(kind + 12, "mp4a", 4) ? aacConfig(kind + 8, kindEnd, &configSize) : NULL;
+		if (!speech && !config) {
 			continue;
 		}
 		uint32_t const each = big(sizes + 4, 4), samples = big(sizes + 8, 4);
 		size_t const listed = (size_t) (sizesEnd - sizes - 12) / 4, places = (size_t) (chunksEnd - chunks - 8) / 4, kinds = (size_t) (runsEnd - runs - 8) / 12;
-		uint8_t* const all = malloc(size + 6);
-		size_t made = 6, run = 0;
+		size_t const room = speech ? size + 6 : 2 * size;
+		uint8_t* const all = malloc(room);
+		size_t made = speech ? 6 : 0, run = 0;
 		uint32_t sample = 0;
 		for (size_t c = 0; all && c < places && c < big(chunks + 4, 4); c++) {
 			while (run + 1 < kinds && big(runs + 8 + 12 * (run + 1), 4) <= c + 1) {
@@ -1130,8 +1182,13 @@ static bool read3gp(const uint8_t* data, size_t size, struct Tune* tune) {
 			size_t at = big(chunks + 8 + 4 * c, 4);
 			for (uint32_t n = big(runs + 8 + 12 * run + 4, 4); n && sample < samples && (each || sample < listed); n--, sample++) {
 				size_t const length = each ? each : big(sizes + 12 + 4 * (size_t) sample, 4);
-				if (!length || at > size || length > size - at || length > size + 6 - made) {
+				if (!length || at > size || length > size - at || length + 4 > room - made) {
 					break;
+				}
+				if (!speech) {
+					for (int i = 0; i < 4; i++) {
+						all[made++] = (uint8_t) (length >> (24 - 8 * i));
+					}
 				}
 				memcpy(all + made, data + at, length);
 				made += length;
@@ -1139,9 +1196,11 @@ static bool read3gp(const uint8_t* data, size_t size, struct Tune* tune) {
 			}
 		}
 		bool good = false;
-		if (all && made > 6) {
+		if (all && speech && made > 6) {
 			memcpy(all, "#!AMR\n", 6);
 			good = readSpeech(all, made, tune);
+		} else if (all && !speech) {
+			good = phoneAacFrames(config, configSize, all, made, tune);
 		}
 		free(all);
 		return good;
@@ -1189,6 +1248,10 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 	static const uint8_t none[16];
 	if (size >= 16 && !memcmp(data, none, 16)) {   // an MP3 whose first frame was wiped
 		return phoneMp3(data, size, tune);
+	}
+	size_t const start = pastTags(data, size);
+	if (size - start >= 8 && ((data[start] == 0xFF && (data[start + 1] & 0xF6) == 0xF0) || !memcmp(data + start, "ADIF", 4))) {
+		return phoneAac(data + start, size - start, tune);
 	}
 	if (size >= 4 && (data[0] == 0xFF || !memcmp(data, "ID3", 3))) {
 		return phoneMp3(data, size, tune);

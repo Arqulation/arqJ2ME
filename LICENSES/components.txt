@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Magnominus
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# What arqJ2ME has by others, besides what arqulators/package/licenses/components.txt lists, in the same form.
+
+component: FAAD2 2.11.4
+license: GPL-2.0-or-later
+upstream: https://github.com/knik0/faad2
+changes: only the decoder's files for AAC-LC and HE-AAC, with two switches added, in December 2026.
+ Code from FAAD2 is copyright (c) Nero AG, www.nero.com
+text: deps/faad2/COPYING
+files: deps/faad2/*
+
+component: opencore-amr's tables
+license: Apache-2.0
+upstream: https://sourceforge.net/projects/opencore-amr/
+changes: put into one file, in arqJ2ME's own form
+text: LICENSES/Apache-2.0-opencore-amr.txt
+files: src/phone/amr-tables.inc
+
+component: Noto Sans CJK and Noto Sans
+license: OFL-1.1
+upstream: https://github.com/notofonts
+changes: some of their letters, some as pictures
+text: arqulators/LICENSES/OFL-1.1.txt
+files: src/phone/letters.bin src/phone/scripts.ttf
