@@ -228,8 +228,9 @@ void vmFrame(struct Vm* vm, int32_t budget) {
 	while (s->used < budget && !s->exited) {
 		s->slice = s->left = 0;
 		int64_t const first = wakeDue(vm, now(vm));
-		// The time the next one wakes, as work to be done by then, rounded up
-		int64_t due = first ? ((first - start) * budget + TICKS_PER_FRAME - 1) / TICKS_PER_FRAME : budget;
+		// The time the next one wakes, as work to be done by then, rounded up. (Not for one that sleeps past this frame: some
+		// do for as long as there is, and that's too much to multiply)
+		int64_t due = first && first - start < TICKS_PER_FRAME ? ((first - start) * budget + TICKS_PER_FRAME - 1) / TICKS_PER_FRAME : budget;
 		due = due < budget ? due : budget;
 		bool const goesOn = s->patience > 0 && s->cut && s->threads[s->current].state == THREAD_READY && !s->threads[s->current].retake;
 		if (!goesOn) {
