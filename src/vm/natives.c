@@ -160,8 +160,10 @@ NATIVE(systemExit) {
 	return NATIVE_SWITCH;
 }
 NATIVE(systemGc) { collect(vm); return NATIVE_OK; }
-NATIVE(runtimeFree) { setSlot64(args, freeMemory(vm)); return NATIVE_OK; }
-NATIVE(runtimeTotal) { setSlot64(args, vm->s->heapSize); return NATIVE_OK; }
+// Less than there is: 6 MB of 16. A few games stop when a phone says it has more than any had then, to keep off emulators
+static int64_t asPhones(uint32_t bytes) { return (int64_t) bytes * 3 / 8; }
+NATIVE(runtimeFree) { setSlot64(args, asPhones(freeMemory(vm))); return NATIVE_OK; }
+NATIVE(runtimeTotal) { setSlot64(args, asPhones(vm->s->heapSize)); return NATIVE_OK; }
 
 // --- Thread
 
