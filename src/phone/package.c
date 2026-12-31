@@ -62,8 +62,30 @@ static char* text(uint8_t* data, size_t size) {
 	return (char*) data;
 }
 
+// Some files have more than the .zip in them: what an upload was wrapped in, in front of it and after. Its places are then
+// off by as much, so this leaves only the .zip
+static void unwrap(const uint8_t** data, size_t* size) {
+	static const uint8_t ending[4] = { 'P', 'K', 5, 6 }, first[4] = { 'P', 'K', 3, 4 };
+	enum { ENDING = 22, LONGEST = ENDING + 65535 };
+	for (size_t back = ENDING; back <= *size && back <= LONGEST; back++) {
+		const uint8_t* const end = *data + *size - back;
+		if (memcmp(end, ending, 4)) {
+			continue;
+		}
+		size_t const at = *size - back, list = end[12] | end[13] << 8 | end[14] << 16 | (size_t) end[15] << 24;
+		size_t const says = end[16] | end[17] << 8 | end[18] << 16 | (size_t) end[19] << 24;
+		if (list < at && says < at - list && !memcmp(*data + (at - list - says), first, 4)) {   // (none in front: it's left as it is)
+			size_t const before = at - list - says;
+			*data += before;
+			*size -= before + (back - ENDING);
+		}
+		return;
+	}
+}
+
 bool packageOpen(struct Package* package, const uint8_t* data, size_t size, const char** error) {
 	memset(package, 0, sizeof(*package));
+	unwrap(&data, &size);
 	mz_zip_archive zip = { 0 };
 	if (!mz_zip_reader_init_mem(&zip, data, size, 0)) {
 		*error = "this isn't a .jar or a .zip";
