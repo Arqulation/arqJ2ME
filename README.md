@@ -15,7 +15,8 @@ a server that's gone. Few games have been played through by hand. [docs/ROADMAP.
 - **On-screen keyboard:** R3 (F10 in the app) opens the phone's keys over the picture, and letters too while there's something to
   write. Each stick moves over half of it, and L2 and R2 press; or use the D-pad and A, or touch it. R3 or Select closes it.
   **On-Screen Keyboard**, under Input, picks another button, or Off, when R3 is the phone's Clear key. **Two-Thumb Typing** is for a
-  controller without sticks.
+  controller without sticks. **Keyboard Opacity** sets how much the keys hide, and **Keyboard Position** puts them at the bottom or
+  the top; the arrow in the keyboard's corner moves it by touch. **Keyboard Typing Buttons** picks L and R or L2 and R2 to press the keys.
 - **Text fields** take the number keys, as on a phone, the on-screen keyboard, or a keyboard. In RetroArch, turn Game Focus on first (Scroll Lock),
   or letters also work as RetroArch's own keys.
 - **Screen and keys:** a game's files don't say which phone it was made for, so it's tried out for a moment when it's

@@ -72,6 +72,14 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"How two thumbs type on the on-screen keyboard. Buttons, for a controller without sticks: the D-pad moves over the "
 		"left half and A, B, X and Y over the right, and L and R type.",
 		NULL, "input", { { "sticks", "Sticks" }, { "buttons", "Buttons" }, { NULL, NULL } }, "sticks" },
+	{ "arq_j2me_osk_type", "Keyboard Typing Buttons", NULL,
+		"Which buttons press the highlighted keys of the on-screen keyboard. Auto: L2 and R2 with sticks, L and R when two thumbs type on the buttons.",
+		NULL, "input", { { "auto", "Auto" }, { "l_r", "L and R" }, { "l2_r2", "L2 and R2" }, { NULL, NULL } }, "auto" },
+	{ "arq_j2me_osk_opacity", "Keyboard Opacity", NULL, "How much of the picture the on-screen keyboard's keys hide.",
+		NULL, "input", { OSK_OPACITY_VALUES, { NULL, NULL } }, "50" },
+	{ "arq_j2me_osk_place", "Keyboard Position", NULL,
+		"Where the on-screen keyboard is. Top: for games that show what's typed at the bottom.",
+		NULL, "input", { { "bottom", "Bottom" }, { "top", "Top" }, { NULL, NULL } }, "bottom" },
 	{ "arq_j2me_arrows", "Directions Press", NULL,
 		"What the pad's directions press. Some games only read the number keys.",
 		NULL, "input", { { "arrows", "Arrow Keys" }, { "numbers", "2, 4, 6 and 8" }, { NULL, NULL } }, "arrows" },
@@ -117,6 +125,13 @@ static void readOptions(void) {
 	keyboardButton = optionChoice(environ_cb, "arq_j2me_osk", openers, sizeof(openers) / sizeof(*openers), RETRO_DEVICE_ID_JOYPAD_R3);
 	static const struct OptionChoice thumbs[] = { { "sticks", 0 }, { "buttons", 1 } };
 	oskPadThumbs(optionChoice(environ_cb, "arq_j2me_osk_thumbs", thumbs, sizeof(thumbs) / sizeof(*thumbs), 0));
+	static const struct OptionChoice types[] = { { "auto", OSK_TYPE_AUTO }, { "l_r", OSK_TYPE_L_R }, { "l2_r2", OSK_TYPE_L2_R2 } };
+	oskTypeWith((enum OskType) optionChoice(environ_cb, "arq_j2me_osk_type", types, sizeof(types) / sizeof(*types), OSK_TYPE_AUTO));
+	static const struct OptionChoice opacities[] = { { "10", 10 }, { "20", 20 }, { "30", 30 }, { "40", 40 }, { "50", 50 },
+		{ "60", 60 }, { "70", 70 }, { "80", 80 }, { "90", 90 }, { "100", 100 } };
+	oskOpacity((unsigned) optionChoice(environ_cb, "arq_j2me_osk_opacity", opacities, sizeof(opacities) / sizeof(*opacities), 50));
+	static const struct OptionChoice places[] = { { "bottom", 0 }, { "top", 1 } };
+	oskAtTop(optionChoice(environ_cb, "arq_j2me_osk_place", places, sizeof(places) / sizeof(*places), 0));
 	arrowsAreNumbers = optionChoice(environ_cb, "arq_j2me_arrows", arrows, sizeof(arrows) / sizeof(*arrows), 0);
 }
 
