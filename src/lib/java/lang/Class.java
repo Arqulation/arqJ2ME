@@ -3,7 +3,9 @@
 
 package java.lang;
 
+import arq.Phone;
 import arq.Resource;
+import java.io.DataInputStream;
 import java.io.InputStream;
 
 public final class Class {
@@ -39,7 +41,8 @@ public final class Class {
                 name = of.substring(0, dot + 1).replace('.', '/') + name;
             }
         }
-        return Resource.open(name);
+        InputStream in = Resource.open(name);
+        return in != null && Phone.layout() == Phone.SIEMENS ? new DataInputStream(in) : in;    // what their games cast it to
     }
 
     public String toString() {

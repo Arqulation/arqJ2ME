@@ -26,6 +26,8 @@ public final class Phone {
     public static final int SOFT_RIGHT = 18;
     public static final int CLEAR = 19;
 
+    public static final int SIEMENS = 1;    // what layout() is for theirs
+
     // What each maker's phones send for the keys from UP on
     private static final short[][] CODES = {
         { -1, -2, -3, -4, -5, -6, -7, -8 },         // Nokia, Sony Ericsson, Samsung, some LG

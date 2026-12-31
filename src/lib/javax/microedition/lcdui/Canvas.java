@@ -80,12 +80,13 @@ public abstract class Canvas extends Displayable {
         return true;
     }
 
+    // Phones with a touch screen had tall ones. On any other, some games ignore the keys when told there is one
     public boolean hasPointerEvents() {
-        return true;
+        return Math.max(Display.PHONE.width, Display.PHONE.height) >= 400;
     }
 
     public boolean hasPointerMotionEvents() {
-        return true;
+        return hasPointerEvents();
     }
 
     public boolean hasRepeatEvents() {

@@ -9,6 +9,7 @@ import arq.Phone;
 public abstract class GameScreen extends Canvas {
     private final Image picture = Image.createImage(Display.PHONE.width, Display.PHONE.height);
     private final boolean quiet;     // the game asks for the keys, and isn't told of the game ones
+    private boolean asks;            // it has: some say they will and never do, and wait to be told
 
     protected GameScreen(boolean quiet) {
         this.quiet = quiet;
@@ -41,6 +42,7 @@ public abstract class GameScreen extends Canvas {
     }
 
     protected final int keyStates() {
+        asks = true;
         if (!Display.PHONE.isShown(this)) {
             return 0;
         }
@@ -56,6 +58,6 @@ public abstract class GameScreen extends Canvas {
     }
 
     boolean keysWanted(int key) {
-        return !quiet || action(Phone.code(key)) == 0;
+        return !quiet || !asks || action(Phone.code(key)) == 0;
     }
 }
