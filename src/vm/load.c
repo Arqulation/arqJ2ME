@@ -255,6 +255,23 @@ int vmResourceIndex(struct Vm* vm, const char* name) {
 	return -1;
 }
 
+static char small(char c) { return c >= 'A' && c <= 'Z' ? (char) (c + 'a' - 'A') : c; }
+
+// One whose name has other capitals: one game in 200 asks for a file that way, so some phones can't have minded
+int vmResourceLike(const struct Vm* vm, const char* name) {
+	for (int i = vm->fileCount - 1; i >= 0; i--) {
+		const char* const has = vm->files[i].name;
+		size_t at = 0;
+		while (has[at] && small(has[at]) == small(name[at])) {
+			at++;
+		}
+		if (!has[at] && !name[at] && !vm->files[i].library) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 const uint8_t* vmResource(struct Vm* vm, const char* name, size_t* size) {
 	int const i = vmResourceIndex(vm, name);
 	if (i < 0) {

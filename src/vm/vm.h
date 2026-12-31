@@ -277,5 +277,6 @@ bool vmLoad(struct Vm* vm, const void* data, size_t size);
 // A file in the .jar (or a class of the library's), in memory that's vmClose's to free
 const uint8_t* vmResource(struct Vm* vm, const char* name, size_t* size);
 int vmResourceIndex(struct Vm* vm, const char* name);
+int vmResourceLike(const struct Vm* vm, const char* name);
 
 #endif

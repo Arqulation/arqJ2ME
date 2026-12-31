@@ -542,6 +542,7 @@ NATIVE(resourceFind) {
 	}
 	name[to] = 0;
 	args[0] = vmResourceIndex(vm, name);
+	args[0] = args[0] < 0 ? vmResourceLike(vm, name) : args[0];
 	return NATIVE_OK;
 }
 NATIVE(resourceSize) {
