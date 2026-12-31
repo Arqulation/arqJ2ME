@@ -8,7 +8,8 @@ import javax.microedition.sensor.SensorInfo;
 
 // The phone's sensor for how it's tilted: along the screen to the right, up it, and out of it, in hundredths of a
 // metre per second squared (whole numbers, which some games take without asking). Listed after it is the same one again
-// with fractions of metres, as a game can look for that and stop without it
+// with fractions of metres, for a game that asks for any kind of context: one looks for that and never stops without it.
+// Another asks for the user's, and ends when there's one that isn't in whole numbers
 public final class Tilt implements SensorInfo {
     static final int LARGEST_BUFFER = 256;
     static final int EVERY = 25;   // ms between two samples
@@ -34,7 +35,7 @@ public final class Tilt implements SensorInfo {
         return new SensorInfo[] { whole, fractions };
     }
 
-    // Both when they fit what's asked for (null for anything), or none
+    // Those that fit what's asked for (null for anything), or none
     public static SensorInfo[] find(String quantity, String contextType) {
         if (contextType != null && !contextType.equals(CONTEXT_TYPE_USER) && !contextType.equals(CONTEXT_TYPE_DEVICE)
                 && !contextType.equals(CONTEXT_TYPE_AMBIENT) && !contextType.equals(CONTEXT_TYPE_VEHICLE)) {
@@ -43,7 +44,7 @@ public final class Tilt implements SensorInfo {
         // (phones disagreed on whether it's the user's or the device's)
         boolean fits = (quantity == null || quantity.equals("acceleration"))
             && (contextType == null || contextType.equals(CONTEXT_TYPE_USER) || contextType.equals(CONTEXT_TYPE_DEVICE));
-        return fits && Phone.tilt(null) ? get() : new SensorInfo[0];
+        return fits && Phone.tilt(null) ? contextType == null ? get() : new SensorInfo[] { get()[0] } : new SensorInfo[0];
     }
 
     public static SensorInfo[] find(String url) {
@@ -71,6 +72,7 @@ public final class Tilt implements SensorInfo {
         if (model == null || all.length == 0) {
             return all;
         }
+        all = get();
         for (int i = 0; i < all.length; i++) {
             if (all[i].getModel().equals(model)) {
                 return new SensorInfo[] { all[i] };
