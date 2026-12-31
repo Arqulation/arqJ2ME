@@ -1023,6 +1023,18 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 	if (size >= 7 && !memcmp(data, "#!AMR\n", 6)) {
 		return readSpeech(data, size, tune);
 	}
+	if (size >= 8 && !memcmp(data, "#!AMR\r\n", 7)) {   // its line ends were changed on the way, as if it was text
+		uint8_t* const all = malloc(size);
+		size_t made = 0;
+		for (size_t i = 0; all && i < size; i++) {
+			if (data[i] != '\r' || i + 1 == size || data[i + 1] != '\n') {
+				all[made++] = data[i];
+			}
+		}
+		bool const good = all && made > 6 && readSpeech(all, made, tune);
+		free(all);
+		return good;
+	}
 	if (size >= 16 && !memcmp(data + 4, "ftyp", 4)) {
 		return read3gp(data, size, tune);
 	}
