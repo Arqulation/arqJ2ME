@@ -355,13 +355,14 @@ static int16_t companded(uint8_t v, bool muLaw) {
 	return (int16_t) (v & 128 ? s : -s);
 }
 
+static const int16_t steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+	157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+	2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
+	24623, 27086, 29794, 32767 };
+
 static int adpcm(int code, int* value, int* index) {   // IMA's
-	static const int16_t sizes[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
-		157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
-		2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
-		24623, 27086, 29794, 32767 };
 	static const int8_t moves[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-	int const size = sizes[*index];
+	int const size = steps[*index];
 	int const by = (size >> 3) + (code & 1 ? size >> 2 : 0) + (code & 2 ? size >> 1 : 0) + (code & 4 ? size : 0);
 	*value += code & 8 ? -by : by;
 	*value = *value < -32768 ? -32768 : *value > 32767 ? 32767 : *value;
@@ -396,7 +397,7 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 	if (kind == 0x55) {
 		return phoneMp3(sound, length, tune);
 	}
-	int16_t* const out = malloc(length * (kind == 49 ? 10 : 4) + 16);
+	int16_t* const out = malloc(length * (kind == 49 ? 10 : 6) + 16);   // six: 8 samples in 3 bytes at the most, but for GSM
 	size_t count = 0;
 	if (!out) {
 		return false;
@@ -422,6 +423,25 @@ static bool readWave(const uint8_t* data, size_t size, struct Tune* tune) {
 					}
 				}
 				count = c && n < count ? count : n;
+			}
+		}
+	} else if (kind == 17 && width == 3 && channels == 1 && block > 4) {
+		// Three bits a sample, from the lowest up: which way, and how many halves of the step and a quarter
+		for (size_t at = 0; at < length; at += block) {
+			size_t const has = length - at < block ? length - at : block;
+			if (has <= 4) {
+				break;
+			}
+			int value = (int16_t) little(sound + at, 2), index = sound[at + 2] > 88 ? 88 : sound[at + 2];
+			out[count++] = (int16_t) value;
+			for (size_t bit = 32; bit + 3 <= has * 8; bit += 3) {
+				unsigned const pair = sound[at + bit / 8] | (bit / 8 + 1 < has ? sound[at + bit / 8 + 1] << 8 : 0);
+				int const code = (int) (pair >> (bit & 7) & 7), far = steps[index] * (2 * (code & 3) + 1) / 4;
+				value += code & 4 ? -far : far;
+				value = value < -32768 ? -32768 : value > 32767 ? 32767 : value;
+				index += (code & 3) < 2 ? -1 : (code & 3) - 1;
+				index = index < 0 ? 0 : index > 88 ? 88 : index;
+				out[count++] = (int16_t) value;
 			}
 		}
 	} else if ((kind == 1 && (width == 8 || width == 16)) || ((kind == 6 || kind == 7) && width == 8)) {
@@ -867,6 +887,79 @@ static bool readSmaf(const uint8_t* data, size_t size, struct Tune* tune) {
 	return recording && length >= 6 && smafRecording(recording, recording + length, tune);
 }
 
+// A 3GP file, as phones recorded speech in: boxes in boxes, each with its size and name first. What's in the first one of
+// that name between the two, NULL without one
+static const uint8_t* boxIn(const uint8_t* at, const uint8_t* end, const char* name, const uint8_t** last) {
+	while (at && end - at >= 8) {
+		size_t const says = big(at, 4), all = says >= 8 && says < (size_t) (end - at) ? says : (size_t) (end - at);
+		if (!memcmp(at + 4, name, 4)) {
+			*last = at + all;
+			return at + 8;
+		}
+		at += all;
+	}
+	return NULL;
+}
+
+static bool readSpeech(const uint8_t* data, size_t size, struct Tune* tune) {
+	size_t count = 0;
+	int16_t* const speech = phoneAmr(data, size, &count);
+	if (!speech || !count) {
+		free(speech);
+		return false;
+	}
+	*tune = (struct Tune) { .data = (uint8_t*) speech, .size = count * 2, .recorded = true, .rate = AMR_HZ, .ms = (int32_t) (count / (AMR_HZ / 1000)) };
+	return true;
+}
+
+// Its AMR speech, put together as in a file of that kind
+static bool read3gp(const uint8_t* data, size_t size, struct Tune* tune) {
+	const uint8_t* moovEnd = NULL;
+	const uint8_t* track = boxIn(data, data + size, "moov", &moovEnd);
+	for (const uint8_t* end = NULL; (track = boxIn(track, moovEnd, "trak", &end)); track = end) {
+		const uint8_t* e = end;
+		const uint8_t* table = boxIn(track, e, "mdia", &e);
+		table = boxIn(table, e, "minf", &e);
+		table = boxIn(table, e, "stbl", &e);
+		const uint8_t* kindEnd = NULL, * sizesEnd = NULL, * runsEnd = NULL, * chunksEnd = NULL;
+		const uint8_t* const kind = boxIn(table, e, "stsd", &kindEnd);
+		const uint8_t* const sizes = boxIn(table, e, "stsz", &sizesEnd);     // of the samples: one for all, or 0 and each one's
+		const uint8_t* const runs = boxIn(table, e, "stsc", &runsEnd);       // from which chunk on, how many samples a chunk has
+		const uint8_t* const chunks = boxIn(table, e, "stco", &chunksEnd);   // where they are in the file
+		if (!kind || kindEnd - kind < 16 || memcmp(kind + 12, "samr", 4) || !sizes || sizesEnd - sizes < 12 || !runs || runsEnd - runs < 20 || !chunks || chunksEnd - chunks < 8) {
+			continue;
+		}
+		uint32_t const each = big(sizes + 4, 4), samples = big(sizes + 8, 4);
+		size_t const listed = (size_t) (sizesEnd - sizes - 12) / 4, places = (size_t) (chunksEnd - chunks - 8) / 4, kinds = (size_t) (runsEnd - runs - 8) / 12;
+		uint8_t* const all = malloc(size + 6);
+		size_t made = 6, run = 0;
+		uint32_t sample = 0;
+		for (size_t c = 0; all && c < places && c < big(chunks + 4, 4); c++) {
+			while (run + 1 < kinds && big(runs + 8 + 12 * (run + 1), 4) <= c + 1) {
+				run++;
+			}
+			size_t at = big(chunks + 8 + 4 * c, 4);
+			for (uint32_t n = big(runs + 8 + 12 * run + 4, 4); n && sample < samples && (each || sample < listed); n--, sample++) {
+				size_t const length = each ? each : big(sizes + 12 + 4 * (size_t) sample, 4);
+				if (!length || at > size || length > size - at || length > size + 6 - made) {
+					break;
+				}
+				memcpy(all + made, data + at, length);
+				made += length;
+				at += length;
+			}
+		}
+		bool good = false;
+		if (all && made > 6) {
+			memcpy(all, "#!AMR\n", 6);
+			good = readSpeech(all, made, tune);
+		}
+		free(all);
+		return good;
+	}
+	return false;
+}
+
 bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune* tune) {
 	if (kind == TUNE_TONES) {
 		return readTones(data, size, tune);
@@ -884,14 +977,10 @@ bool phoneTune(const uint8_t* data, size_t size, enum TuneKind kind, struct Tune
 		return readSmaf(data, size, tune);
 	}
 	if (size >= 7 && !memcmp(data, "#!AMR\n", 6)) {
-		size_t count = 0;
-		int16_t* const speech = phoneAmr(data, size, &count);
-		if (!speech || !count) {
-			free(speech);
-			return false;
-		}
-		*tune = (struct Tune) { .data = (uint8_t*) speech, .size = count * 2, .recorded = true, .rate = AMR_HZ, .ms = (int32_t) (count / (AMR_HZ / 1000)) };
-		return true;
+		return readSpeech(data, size, tune);
+	}
+	if (size >= 16 && !memcmp(data + 4, "ftyp", 4)) {
+		return read3gp(data, size, tune);
 	}
 	static const uint8_t none[16];
 	if (size >= 16 && !memcmp(data, none, 16)) {   // an MP3 whose first frame was wiped
