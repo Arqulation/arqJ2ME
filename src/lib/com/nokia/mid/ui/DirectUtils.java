@@ -3,11 +3,25 @@
 
 package com.nokia.mid.ui;
 
+import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
 public class DirectUtils {
     private DirectUtils() {
+    }
+
+    // The one that's nearest to so many dots high (as games call it, with a face, a style and 20)
+    public static Font getFont(int face, int style, int height) {
+        int[] sizes = { Font.SIZE_SMALL, Font.SIZE_MEDIUM, Font.SIZE_LARGE };
+        Font best = null;
+        for (int i = 0; i < sizes.length; i++) {
+            Font f = Font.getFont(face, style, sizes[i]);
+            if (best == null || Math.abs(f.getHeight() - height) < Math.abs(best.getHeight() - height)) {
+                best = f;
+            }
+        }
+        return best;
     }
 
     public static DirectGraphics getDirectGraphics(Graphics g) {
