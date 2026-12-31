@@ -866,13 +866,15 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 			break;
 		}
 	}
-	// (Or has no more than a line of words to show on the wide one, and a screen full on the upright one)
+	// (Or has no more than a line of words to show on the wide one, and a screen full on the upright one. The words can be a
+	// picture when it says it's for an upright phone)
 	for (int k = 0; best >= 0 && !turned && sizes[best].width > sizes[best].height && k < SIZES; k++) {
 		if (sizes[k].width == sizes[best].height && sizes[k].height == sizes[best].width) {
 			enum Words words;
-			int colors, here, there;
-			if (stands(config, sizes[best].width, sizes[best].height, &words, &colors, &here) && words >= WORDS && here <= 15 &&
-					(!stands(config, sizes[k].width, sizes[k].height, &words, &colors, &there) ? words == NO_WORDS : there >= (boxed ? 50 : 25) && there > 2 * here)) {
+			int colors, more, here, there;
+			if (stands(config, sizes[best].width, sizes[best].height, &words, &colors, &here) && (words >= WORDS || upright) && here <= 15 &&
+					(!stands(config, sizes[k].width, sizes[k].height, &words, &more, &there) ? words == NO_WORDS :
+					there > 2 * here && (there >= (boxed ? 50 : 25) || (upright && more > 64 && more > 4 * colors)))) {
 				best = k;
 			}
 			break;
@@ -1034,8 +1036,9 @@ static bool found(const struct PhoneConfig* config, int* width, int* height) {
 	return known || told;
 }
 
-// Whether a game shows next to nothing on this screen once it has started, not even for a while. One that ends doesn't say
-static bool dark(const struct PhoneConfig* config, int width, int height, bool* ended) {
+// Whether a game shows next to nothing on this screen (from this row on) once it has started, not even for a while. One
+// that ends doesn't say
+static bool dark(const struct PhoneConfig* config, int width, int height, int row, bool* ended, struct Drawn* drawn) {
 	struct PhoneConfig trial = *config;
 	trial.width = width;
 	trial.height = height;
@@ -1047,12 +1050,16 @@ static bool dark(const struct PhoneConfig* config, int width, int height, bool* 
 	if (phone) {
 		phone->mute = true;
 	}
+	if (phone && drawn) {
+		drawn->watched = true;
+		phone->drawn = drawn;
+	}
 	int seen = 0;
 	for (int frame = 0; phone && frame < FRAMES && seen < 5 && !phone->vm->s->exited; frame++) {
 		phoneFrame(phone, &(struct PhoneInput) { .keys = trialKeys(frame) }, BUDGET);
 		if (frame >= LEAST_FRAMES && frame % 20 == 0) {
-			int i = 1;
-			while (i < width * height && phone->state->screen[i] == phone->state->screen[0]) {
+			int i = row * width + 1;
+			while (i < width * height && phone->state->screen[i] == phone->state->screen[row * width]) {
 				i++;
 			}
 			seen += i < width * height;
@@ -1066,7 +1073,19 @@ static bool dark(const struct PhoneConfig* config, int width, int height, bool* 
 bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	bool const known = found(config, width, height);
 	bool ended;
-	if (!dark(config, *width, *height, &ended) || ended) {
+	struct Drawn* const drawn = *width > *height ? calloc(1, sizeof(*drawn)) : NULL;
+	bool const blank = dark(config, *width, *height, 0, &ended, drawn);
+	bool const side = !blank && !ended && drawn && drawn->onSide >= 40 && drawn->onSide > 4 * drawn->upright;
+	free(drawn);
+	// (Its wide pictures don't tell the size of a tall screen that's held sideways. It's for one if it also draws on the
+	// part of it that the wide one doesn't have; others leave that empty)
+	bool stopped = false;
+	if (side && !dark(config, *height, *width, *height, &stopped, NULL) && !stopped) {
+		int const wide = *width;
+		*width = *height;
+		*height = wide;
+	}
+	if (!blank || ended) {
 		return known;
 	}
 	// (Its keys can be ones only its maker's phones had, and it waits for one)
@@ -1074,15 +1093,18 @@ bool phoneSize(const struct PhoneConfig* config, int* width, int* height) {
 	own.width = *width;
 	own.height = *height;
 	own.layout = phoneMaker(&own);
-	if (own.layout != config->layout && !dark(&own, *width, *height, &ended)) {
+	if (own.layout != config->layout && !dark(&own, *width, *height, 0, &ended, NULL)) {
 		return known;
 	}
 	// (One where it goes on when keys are pressed is better than one with a sign to turn the phone. Of the big ones the
-	// bigger comes first, as a picture that's cut off is worse than one with room around it)
+	// bigger comes first, as a picture that's cut off is worse than one with room around it. Not a wide one when the game
+	// says it's for an upright phone: it can have a sign there, with no words, to turn it back)
 	static const int others[][2] = { { 240, 320 }, { 176, 208 }, { 128, 160 }, { 640, 360 }, { 480, 800 }, { 360, 640 }, { 320, 240 } };
-	int second = -1;
+	int second = -1, w, h;
+	bool turned = false, upright = false;
+	stated(config->package, &w, &h, &turned, &upright);
 	for (int i = 0; i < (int) (sizeof(others) / sizeof(*others)); i++) {
-		if ((others[i][0] == *width && others[i][1] == *height) || dark(config, others[i][0], others[i][1], &ended)) {
+		if ((others[i][0] == *width && others[i][1] == *height) || (upright && others[i][0] > others[i][1]) || dark(config, others[i][0], others[i][1], 0, &ended, NULL)) {
 			continue;
 		}
 		if (!still(config, others[i][0], others[i][1])) {

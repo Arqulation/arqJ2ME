@@ -436,6 +436,7 @@ void blit(const struct Surface* s, const uint32_t* from, int64_t stride, int64_t
 	if (s->drawn && j0 < j1 && i0 < i1) {
 		note(s->drawn, x + i0, y + j0, x + i1, y + j1);
 		notePlaced(s->drawn->pictures, x, y, dw, dh);
+		*(turn & 4 ? &s->drawn->onSide : &s->drawn->upright) += 1;
 	}
 	for (int64_t j = j0; j < j1 && i0 < i1; j++) {
 		uint32_t* const to = s->pixels + (y + j) * s->width + x;
@@ -561,6 +562,7 @@ NATIVE(drawText) {
 		return NATIVE_OK;
 	}
 	if (phoneOf(vm)->drawn) {
+		phoneOf(vm)->drawn->upright++;
 		phoneOf(vm)->drawn->turn |= says(text + from, count, "rotate") || says(text + from, count, "landscape") || says(text + from, count, "turn your") ||
 			says(text + from, count, "screen mode") || says(text + from, count, "switch to other");
 	}
