@@ -32,13 +32,13 @@ add_subdirectory(arqulators)
 # The phone's letters: the app's font and the ones it hasn't, as C arrays
 set(fonts ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/app/fonts)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc
-	COMMAND ${CMAKE_COMMAND} "-DFONTS=${fonts}/Inter-Medium.otf|${fonts}/Inter-SemiBold.otf|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc -P ${fonts}/embed.cmake
-	DEPENDS ${fonts}/Inter-Medium.otf ${fonts}/Inter-SemiBold.otf ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin ${fonts}/embed.cmake VERBATIM)
+	COMMAND ${CMAKE_COMMAND} "-DFONTS=${fonts}/Inter-Medium.otf|${fonts}/Inter-SemiBold.otf|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin|${CMAKE_CURRENT_SOURCE_DIR}/src/phone/scripts.ttf" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc -P ${fonts}/embed.cmake
+	DEPENDS ${fonts}/Inter-Medium.otf ${fonts}/Inter-SemiBold.otf ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/letters.bin ${CMAKE_CURRENT_SOURCE_DIR}/src/phone/scripts.ttf ${fonts}/embed.cmake VERBATIM)
 
 # The machine. Its class library is in src/vm/library.inc, made from src/lib by tools/mklib.py.
 add_library(arq_j2me STATIC src/vm/vm.c src/vm/load.c src/vm/check.c src/vm/heap.c src/vm/threads.c src/vm/interpret.c
 	src/vm/support.c src/vm/numbers.c src/vm/natives.c src/vm/library.c src/phone/package.c src/phone/phone.c src/phone/graphics.c
-	src/phone/fonts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/bitmaps.c src/phone/store.c src/phone/files.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/mp3.c src/phone/gsm.c src/phone/nokia.c src/phone/render.c
+	src/phone/fonts.c src/phone/scripts.c src/phone/size.c src/phone/png.c src/phone/jpeg.c src/phone/bitmaps.c src/phone/store.c src/phone/files.c src/phone/sound.c src/phone/tunes.c src/phone/amr.c src/phone/mp3.c src/phone/gsm.c src/phone/nokia.c src/phone/render.c
 	${CMAKE_CURRENT_BINARY_DIR}/phone-fonts.inc)
 target_include_directories(arq_j2me PUBLIC src PRIVATE arqulators arqulators/deps/libchdr/deps/miniz-3.1.1 arqulators/app ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(arq_j2me PRIVATE miniz arqulators-common PUBLIC m)

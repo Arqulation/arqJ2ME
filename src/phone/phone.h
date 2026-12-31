@@ -193,12 +193,15 @@ uint32_t filesChanges(const uint8_t* files);
 size_t filesLength(const uint8_t* files);
 
 // Text (fonts.c). A font is its number: Font's style | size | face.
-struct Glyph { int16_t x, y, w, h, advance; const uint8_t* alpha; };   // x and y from the pen, on the baseline
+struct Glyph { int16_t x, y, w, h, advance; bool over; const uint8_t* alpha; };   // x and y from the pen, on the baseline; over: in the middle of the letter before it
 struct Fonts* fontsOpen(int width, int height);
 void fontsClose(struct Fonts* fonts);
 const struct Glyph* fontGlyph(struct Fonts* fonts, int font, unsigned code);
 int fontHeight(struct Fonts* fonts, int font);
 int fontBaseline(struct Fonts* fonts, int font);
+// Text in the order and the shapes it's drawn in (scripts.c), malloc'ed, and how much that is. NULL when it's as stored.
+uint16_t* scriptText(const uint16_t* text, uint32_t* count);
+bool scriptMark(unsigned code);   // a sign above or under a Hebrew or Arabic letter
 
 // Pictures (png.c, jpeg.c, bitmaps.c): malloc'ed pixels as 0xAARRGGBB, NULL when it can't be read
 uint32_t* phoneJpeg(const uint8_t* data, size_t size, int* width, int* height);

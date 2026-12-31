@@ -556,8 +556,8 @@ NATIVE(drawText) {
 	struct Surface s;
 	NOT_NULL(args[1]);
 	uint32_t length = 0;
-	const uint16_t* const text = stringChars(vm, REF(1), &length);
-	uint32_t const from = (uint32_t) args[2], count = (uint32_t) args[3];
+	const uint16_t* text = stringChars(vm, REF(1), &length);
+	uint32_t from = (uint32_t) args[2], count = (uint32_t) args[3];
 	if (from > length || count > length - from || !surfaceOf(vm, REF(0), &s)) {
 		return NATIVE_OK;
 	}
@@ -568,11 +568,16 @@ NATIVE(drawText) {
 	}
 	struct Fonts* const fonts = phoneOf(vm)->fonts;
 	int const font = args[6];
-	int64_t x = args[4] + s.tx;
+	uint16_t* const drawn = scriptText(text + from, &count);
+	if (drawn) {
+		text = drawn;
+		from = 0;
+	}
+	int64_t x = args[4] + s.tx, last = x;
 	int64_t const y = args[5] + s.ty, base = y + fontBaseline(fonts, font), start = x;
 	for (uint32_t i = 0; i < count && x < s.x1 + 64; i++) {
 		const struct Glyph* const g = fontGlyph(fonts, font, text[from + i]);
-		int64_t const gx = x + g->x, gy = base + g->y;
+		int64_t const gx = g->over ? (last + x - g->w) / 2 : x + g->x, gy = base + g->y;
 		for (int64_t j = most(0, s.y0 - gy), end = least(g->h, s.y1 - gy); j < end; j++) {
 			uint32_t* const to = s.pixels + (gy + j) * s.width + gx;
 			const uint8_t* const row = g->alpha + j * g->w;
@@ -583,8 +588,10 @@ NATIVE(drawText) {
 			}
 		}
 		payDrawing(vm, 4 * g->w * g->h);
+		last = g->over ? last : x;
 		x += g->advance;
 	}
+	free(drawn);
 	if (font & 4) {
 		rectangle(&s, start, base + 1, x - start, 1);
 	}
@@ -597,8 +604,13 @@ NATIVE(textWidth) {   // (text, from, count, font)
 	const uint16_t* const text = stringChars(vm, REF(0), &length);
 	uint32_t const from = (uint32_t) args[1], count = (uint32_t) args[2];
 	int32_t width = 0;
-	for (uint32_t i = 0; from <= length && count <= length - from && i < count; i++) {
-		width += fontGlyph(phoneOf(vm)->fonts, args[3], text[from + i])->advance;
+	if (from <= length && count <= length - from) {
+		uint32_t drawn = count;
+		uint16_t* const shaped = scriptText(text + from, &drawn);
+		for (uint32_t i = 0; i < drawn; i++) {
+			width += fontGlyph(phoneOf(vm)->fonts, args[3], shaped ? shaped[i] : text[from + i])->advance;
+		}
+		free(shaped);
 	}
 	vm->s->left -= (int32_t) least(count, 1 << 20) * 2;
 	args[0] = width;

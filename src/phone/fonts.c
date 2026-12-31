@@ -5,7 +5,8 @@
 // The phone's letters, drawn from the font the app has too (Inter, under the SIL Open Font License) at the sizes a
 // phone with this screen would have. Each is drawn once, when it's first needed. What a letter looks like depends
 // on nothing else, so they aren't in save states. The Chinese, Japanese and Korean ones are from letters.bin (made from
-// Noto Sans CJK, under the same license, by tools/mkletters.py).
+// Noto Sans CJK, under the same license, by tools/mkletters.py), and the Hebrew, Arabic, Thai and Devanagari ones from
+// scripts.ttf (made from Noto Sans's by tools/mkscripts.py).
 
 #include "phone/phone.h"
 
@@ -41,7 +42,7 @@ struct Face {
 };
 
 struct Fonts {
-	stbtt_fontinfo plain, bold;
+	stbtt_fontinfo plain, bold, scripts;
 	int sizes[3];
 	struct Face faces[3 * 2 * 2 * 2];
 	struct Glyph none;
@@ -65,7 +66,8 @@ static void chooseSizes(int width, int height, int* sizes) {
 
 struct Fonts* fontsOpen(int width, int height) {
 	struct Fonts* const f = calloc(1, sizeof(*f));
-	if (!f || !stbtt_InitFont(&f->plain, fontInterMedium, 0) || !stbtt_InitFont(&f->bold, fontInterSemiBold, 0)) {
+	if (!f || !stbtt_InitFont(&f->plain, fontInterMedium, 0) || !stbtt_InitFont(&f->bold, fontInterSemiBold, 0) ||
+		!stbtt_InitFont(&f->scripts, fontscripts, 0)) {
 		free(f);
 		return NULL;
 	}
@@ -89,11 +91,12 @@ void fontsClose(struct Fonts* f) {
 	free(f);
 }
 
-static int advanceOf(const struct Face* face, unsigned code) {
+static int advanceIn(const stbtt_fontinfo* font, float scale, unsigned code) {
 	int advance, bearing;
-	stbtt_GetCodepointHMetrics(face->font, (int) code, &advance, &bearing);
-	return (int) floorf((float) advance * face->scale + 0.5f);
+	stbtt_GetCodepointHMetrics(font, (int) code, &advance, &bearing);
+	return (int) floorf((float) advance * scale + 0.5f);
 }
+static int advanceOf(const struct Face* face, unsigned code) { return advanceIn(face->font, face->scale, code); }
 
 static struct Face* faceOf(struct Fonts* f, int font) {
 	int const size = font & SIZE_LARGE ? 2 : font & SIZE_SMALL ? 0 : 1;
@@ -175,11 +178,15 @@ static uint8_t* drawLetter(const struct Face* face, const uint8_t* rows) {
 }
 
 static void draw(struct Fonts* f, const struct Face* face, unsigned code, struct Glyph* g) {
-	const uint8_t* const letter = code >= 0x2000 && !stbtt_FindGlyphIndex(face->font, (int) code) ? letterOf(f, code) : NULL;
-	g->advance = (int16_t) (letter ? face->square : (code && code < ' ') || (code >= 0x7F && code < 0xA0) ? 0 : advanceOf(face, code));
-	if (!g->advance) {
+	bool const own = code < 0x590 || stbtt_FindGlyphIndex(face->font, (int) code), script = !own && stbtt_FindGlyphIndex(&f->scripts, (int) code);
+	const uint8_t* const letter = !own && !script ? letterOf(f, code) : NULL;
+	// (As large as the other letters: so many dots to an em)
+	float const scale = script ? stbtt_ScaleForMappingEmToPixels(&f->scripts, face->scale / stbtt_ScaleForMappingEmToPixels(face->font, 1)) : face->scale;
+	g->advance = (int16_t) (letter ? face->square : (code && code < ' ') || (code >= 0x7F && code < 0xA0) ? 0 : advanceIn(script ? &f->scripts : face->font, scale, code));
+	if (!g->advance && !script) {
 		return;
 	}
+	g->over = script && scriptMark(code);
 	int w = 0, h = 0, x = 0, y = 0;
 	uint8_t* made;
 	if (letter) {
@@ -187,19 +194,19 @@ static void draw(struct Fonts* f, const struct Face* face, unsigned code, struct
 		w = h = face->square;
 		y = -(face->square * 88 + 50) / 100;
 	} else {
-		made = stbtt_GetCodepointBitmap(face->font, face->scale, face->scale, (int) code, &w, &h, &x, &y);
+		made = stbtt_GetCodepointBitmap(script ? &f->scripts : face->font, scale, scale, (int) code, &w, &h, &x, &y);
 	}
 	if (made) {
 		// (A slant leans the rows above the baseline a quarter of their height)
-		int const lean = face->slanted ? (-y + 3) / 4 : 0, wide = w + lean;
+		int const lean = face->slanted ? (-y + 3) / 4 : 0, thick = script && face->bold, wide = w + lean + thick;
 		uint8_t* const alpha = calloc(1, (size_t) wide * (size_t) h + 1);
 		for (int row = 0; alpha && row < h; row++) {
 			int const by = lean ? (-(y + row) + 3) / 4 : 0;
 			for (int i = 0; i < w; i++) {
 				// A little heavier than drawn: thin strokes at these sizes would be faint
 				int const a = made[row * w + i] * 5 / 4, at = i + (by > 0 ? by : 0);
-				if (at < wide) {
-					alpha[row * wide + at] = (uint8_t) (a > 255 ? 255 : a);
+				for (int k = at; k <= at + thick && k < wide; k++) {   // (There's one weight of the other scripts)
+					alpha[row * wide + k] = (uint8_t) (a > 255 ? 255 : a > alpha[row * wide + k] ? a : alpha[row * wide + k]);
 				}
 			}
 		}
@@ -212,7 +219,7 @@ static void draw(struct Fonts* f, const struct Face* face, unsigned code, struct
 			g->y = (int16_t) y;
 		}
 	}
-	if (face->even && !letter) {
+	if (face->even && !letter && !script) {
 		g->x = (int16_t) (g->x + (face->digit - g->advance) / 2);
 		g->advance = (int16_t) face->digit;
 	}
