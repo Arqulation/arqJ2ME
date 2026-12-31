@@ -7,7 +7,7 @@ set(APP_ACCENT Orange)
 set(APP_JAVA_PACKAGE org.arq_j2me.app)
 set(APP_JAVA_CLASS Arq_j2me)
 # Its version, and how it's built: the CMake option that turns it on, and its target.
-set(APP_VERSION 0.1)
+set(APP_VERSION 1.0)
 set(APP_BUILD_OPTION ARQ_J2ME_APP)
 set(APP_BUILD_TARGET arq_j2me-app)
 # For the desktop: what it is, and the files it opens.

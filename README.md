@@ -3,9 +3,9 @@
 A libretro core, with its own standalone app, for Java ME (J2ME) phone games: the MIDP games of the
 2000s, for ARM and x86 handhelds.
 
-**In development.** Every game in a set of 313 but one starts and gets to its menus or into play, with sound, saves and
-save states. Each ran for three minutes with keys at random without a crash; few have been played through by hand.
-[docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
+**How well it runs.** About 25,000 different games and programs were each run for half a minute with scripted keys while it was
+made. About 94 of 100 answered the keys. Most of the others that were looked into are damaged copies, lack files or settings, or need
+a server that's gone. Few games have been played through by hand. [docs/ROADMAP.md](docs/ROADMAP.md) says what's done and what follows.
 
 ## Playing
 
@@ -35,6 +35,10 @@ save states. Each ran for three minutes with keys at random without a crash; few
 
 ### Known problems
 
+- The screen size is a guess for games that fit any screen. Some made for a small phone get a bigger one and look tiny in it, and a few
+  get one that's too small and cuts pictures off. **Screen Size**, under System, sets it by hand.
+- Music in AAC, AMR-WB, WMA or LG's own format is silent. Few games have it.
+- The phone's font has no Arabic, Hebrew, Thai or Devanagari letters.
 - Games in 3D with JSR 184 are new here. Most of the 160 tried so far draw as they should, but few have been played far. So do most of the 140 tried that use Mascot Capsule, with models of versions 3 to 5. A phone maker's own 3D doesn't run.
 - Of Motorola's own classes only the lights and vibration are there, and of Sony Ericsson's none, for want of games that use
   them.

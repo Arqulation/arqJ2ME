@@ -473,7 +473,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device) { (void) p
 void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqJ2ME";
-	info->library_version = "0.1";
+	info->library_version = "1.0";
 	info->valid_extensions = "jar|jad|zip";
 	// (A .zip as it is: its .jad would be lost if the frontend took the .jar out. And by its path, since RetroArch
 	// can't read a .zip that it may not look into)
