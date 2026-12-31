@@ -554,6 +554,14 @@ INLINE uint32_t blended(struct Color c, uint32_t d, int blend, int write, bool o
 	return color | (opaque ? 255u : write & WRITE_ALPHA ? c.a : a) << 24;
 }
 
+// The same for all three at once, two of them to a number
+INLINE uint32_t foggedDot(uint32_t color, uint32_t clear, uint32_t fog) {
+	uint32_t const rest = 255 - clear;
+	uint32_t two = (color & 0xFF00FF) * clear + (fog & 0xFF00FF) * rest + 0x800080, one = (color >> 8 & 255) * clear + (fog >> 8 & 255) * rest + 128;
+	two = (two + (two >> 8 & 0xFF00FF)) >> 8 & 0xFF00FF;
+	return two | ((one + (one >> 8)) & 0xFF00);
+}
+
 INLINE struct Color fogged(struct Color c, uint32_t clear, uint32_t fog) {
 	uint32_t const rest = 255 - clear;
 	c.r = over255(c.r * clear + (fog >> 16 & 255) * rest);
@@ -585,7 +593,8 @@ struct Span { float x, y; float w; struct Plane iw; struct Plane v[V_ALL]; int f
 INLINE float on(const struct Plane* p, float x, float y) { return p->at + p->x * x + p->y * y; }
 
 // Pictures most games in 3D have: repeated, the nearest dot taken. PLAIN leaves the color as the picture's, TINTED multiplies.
-enum Kind { KIND_ANY, KIND_PLAIN, KIND_TINTED };
+// The FOG ones do the same in fog, and hide what's behind; theirs may end at an edge instead of repeating.
+enum Kind { KIND_ANY, KIND_PLAIN, KIND_TINTED, KIND_FOG_PLAIN, KIND_FOG_TINTED };
 
 // What those are made of
 enum From { FROM_PALETTE, FROM_RGB, FROM_RGBA };
@@ -606,7 +615,8 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 	uint32_t* const to = r->pixels + y * r->stride;
 	int32_t* const depth = r->depth && r->write & (WRITE_TEST | WRITE_DEPTH) ? r->depth + y * r->stride : NULL;
 	bool const test = r->write & WRITE_TEST, keep = r->write & WRITE_DEPTH;
-	int const first = shaded ? V_RED : V_COORDS, last = V_COORDS + units * 2;
+	bool const fog = kind >= KIND_FOG_PLAIN;
+	int const first = shaded ? V_RED : fog ? V_FOG : V_COORDS, last = V_COORDS + units * 2;
 	struct Color const flat = { (uint32_t) s->v[V_RED].at, (uint32_t) s->v[V_GREEN].at, (uint32_t) s->v[V_BLUE].at, (uint32_t) s->v[V_ALPHA].at };
 	while (x < end) {
 		int const n = end - x < RUN ? (int) (end - x) : RUN;
@@ -655,9 +665,11 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 				c = (struct Color) { (uint32_t) v[V_RED] >> 16, (uint32_t) v[V_GREEN] >> 16, (uint32_t) v[V_BLUE] >> 16, (uint32_t) v[V_ALPHA] >> 16 };
 			}
 			if (kind) {
-				size_t const at = ((uint32_t) (v[V_COORDS + 1] >> COORD_BITS) & maskY) * (size_t) wide + ((uint32_t) (v[V_COORDS] >> COORD_BITS) & maskX);
+				size_t const at = fog ? (size_t) wrapped(v[V_COORDS + 1] >> COORD_BITS, (int) maskY + 1, pictures[0].repeatT) * (size_t) wide +
+					(size_t) wrapped(v[V_COORDS] >> COORD_BITS, (int) wide, pictures[0].repeatS) :
+					((uint32_t) (v[V_COORDS + 1] >> COORD_BITS) & maskY) * (size_t) wide + ((uint32_t) (v[V_COORDS] >> COORD_BITS) & maskX);
 				uint32_t const from = source == FROM_PALETTE ? colors[dots[at]] : colorAt(dots, NULL, source == FROM_RGB ? FORMAT_RGB : FORMAT_RGBA, at);
-				c = textured(c, from, kind == KIND_PLAIN ? FUNC_REPLACE : FUNC_MODULATE, source == FROM_PALETTE ? format : source == FROM_RGB ? FORMAT_RGB : FORMAT_RGBA, 0);
+				c = textured(c, from, kind == KIND_PLAIN || kind == KIND_FOG_PLAIN ? FUNC_REPLACE : FUNC_MODULATE, source == FROM_PALETTE ? format : source == FROM_RGB ? FORMAT_RGB : FORMAT_RGBA, 0);
 			}
 			for (int u = 0; u < units && !kind; u++) {
 				const struct Texture* const t = &pictures[u];
@@ -666,7 +678,9 @@ INLINE void row(struct Raster* r, const struct Span* s, const struct Plane* z, i
 			if (c.a < threshold) {
 				goto next;
 			}
-			if (kind && !simple) {   // (then it's see-through by its alpha, on the screen)
+			if (fog) {
+				to[x] = 0xFF000000 | foggedDot(c.r << 16 | c.g << 8 | c.b, (uint32_t) v[V_FOG] >> 16, r->fogColor);
+			} else if (kind && !simple) {   // (then it's see-through by its alpha, on the screen)
 				if (c.a == 255) {
 					to[x] = 0xFF000000 | c.r << 16 | c.g << 8 | c.b;
 				} else if (c.a) {
@@ -768,6 +782,23 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 			}
 		}
 	}
+	if (r->fog && r->opaque && r->blend == BLEND_REPLACE && r->write & WRITE_COLOR && r->units == 1) {
+		const struct Texture* const t = &r->t[0];
+		if (!t->smooth && t->format >= FORMAT_RGB && (t->func == FUNC_MODULATE || t->func == FUNC_REPLACE)) {
+			bool white = true;
+			same = true;
+			for (int i = 0; i < 4; i++) {
+				white = white && a->color[i] >= 255 && b->color[i] >= 255 && c->color[i] >= 255;
+				same = same && a->color[i] == b->color[i] && a->color[i] == c->color[i];
+			}
+			// (What replaces the color keeps its alpha when it has none of its own)
+			kind = white ? KIND_FOG_PLAIN : t->func == FUNC_MODULATE ? KIND_FOG_TINTED : KIND_ANY;
+			source = t->palette ? FROM_PALETTE : t->format == FORMAT_RGB ? FROM_RGB : FROM_RGBA;
+			for (int i = 0; i < 4 && same && kind != KIND_ANY; i++) {
+				s.v[i].at = limited(a->color[i], 0, 255) + 0.5f;
+			}
+		}
+	}
 	#define ROW(shaded, simple, kind) (source == FROM_PALETTE ? row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_PALETTE) \
 		: source == FROM_RGB ? row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_RGB) : row(r, &s, &z, from, to + 1, y, 1, shaded, simple, kind, FROM_RGBA))
 	for (; y < end; y++) {
@@ -791,7 +822,15 @@ static void triangle(struct Raster* r, const struct Corner* a, const struct Corn
 		if (r->unseen) {
 			continue;
 		}
-		if (kind == KIND_PLAIN) {
+		if (kind == KIND_FOG_PLAIN) {
+			ROW(false, false, KIND_FOG_PLAIN);
+		} else if (kind == KIND_FOG_TINTED) {
+			if (same) {
+				ROW(false, false, KIND_FOG_TINTED);
+			} else {
+				ROW(true, false, KIND_FOG_TINTED);
+			}
+		} else if (kind == KIND_PLAIN) {
 			if (simple) {
 				ROW(false, true, KIND_PLAIN);
 			} else {

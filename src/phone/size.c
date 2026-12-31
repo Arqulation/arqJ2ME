@@ -505,13 +505,16 @@ static void play(struct Phone* phone, const struct PhoneInput* input, int32_t bu
 static struct Tried* tried(enum Trial trial, int layout, int width, int height, int more, bool* mine) {
 	int const all = sizeof(trials) / sizeof(*trials);
 	pthread_mutex_lock(&trialsLock);
-	int i = 0;
-	while (i < all - 1 && trials[i].started && !(trials[i].trial == trial && trials[i].layout == layout && trials[i].width == width &&
+	int i = 0, room = all - 1;
+	while (i < all && !(trials[i].started && trials[i].trial == trial && trials[i].layout == layout && trials[i].width == width &&
 		trials[i].height == height && trials[i].more == more)) {
+		room = !trials[i].started && i < room ? i : room;
 		i++;
 	}
+	bool const there = i < all;
+	i = there ? i : room;
 	struct Tried* const t = &trials[i];
-	*mine = !t->started || i == all - 1;   // (the last one is for any that are too many)
+	*mine = !there;   // (the last one is for any that are too many)
 	if (*mine) {
 		free(t->drawn);
 		*t = (struct Tried) { .trial = trial, .layout = layout, .width = width, .height = height, .more = more, .started = true };
@@ -983,7 +986,7 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 		phone->mute = true;
 	}
 	struct Drawn* const drawn = calloc(1, sizeof(*drawn));
-	int best = -1, lead = 0;
+	int best = -1, lead = 0, before = -1, begun = -1;
 	bool fits = false, middle = false, moved = false;
 	uint32_t* const first = malloc(WIDE * HIGH * sizeof(*first));
 	if (phone && drawn && first) {
@@ -998,6 +1001,12 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 				moved |= memcmp(first, phone->state->screen, WIDE * HIGH * sizeof(*first)) != 0;
 				best = judged(drawn, &lead, &middle);
 				fits = fitsWidth(drawn);
+				// (It'll most likely be that one in the end: what comes next needn't wait)
+				if (best >= 0 && best == before && best != begun) {
+					begun = best;
+					lookAhead(config, sizes[best].width, sizes[best].height);
+				}
+				before = best;
 				if (best >= 0 && lead > 400 && !middle) {
 					moved = true;   // (not known, but it draws for one size)
 					break;
@@ -1071,7 +1080,10 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	bool big = false;
 	best = best < 0 && !fits ? pictured(config->package, solid, turned, &big, &wide) : best;
 	best = lower >= 0 && (best < 0 || sizes[best].width <= sizes[lower].width) ? lower : best;
-	lookAhead(config, best >= 0 ? sizes[best].width : turned ? wide ? 400 : 640 : 240, best >= 0 ? sizes[best].height : turned ? wide ? 240 : 360 : 320);
+	int const looked = best;
+	if (best < 0 || best != begun) {
+		lookAhead(config, best >= 0 ? sizes[best].width : turned ? wide ? 400 : 640 : 240, best >= 0 ? sizes[best].height : turned ? wide ? 240 : 360 : 320);
+	}
 	// (A game for an upright phone can have a picture for one that's turned, and draw it on any screen but its own. One
 	// that waits for a key does so on both)
 	for (int k = 0; best >= 0 && k < SIZES; k++) {
@@ -1097,6 +1109,9 @@ static bool drawnFor(const struct PhoneConfig* config, bool turned, bool upright
 	if (best >= 0) {
 		*width = sizes[best].width;
 		*height = sizes[best].height;
+		if (best != looked) {
+			lookAhead(config, *width, *height);
+		}
 	} else if (turned) {
 		*width = wide ? 400 : 640;   // most of those that say so were for phones like the second
 		*height = wide ? 240 : 360;
@@ -1554,6 +1569,9 @@ static bool painted(const struct PhoneConfig* config, int* width, int* height) {
 	// (Not when it still draws a picture as big as the smaller one, from the corner on: it has them for several phones)
 	bool ended = false, corner = false;
 	struct Drawn* const d = best >= 0 ? calloc(1, sizeof(*d)) : NULL;
+	if (d) {
+		lookAhead(config, whole[best][0], whole[best][1]);
+	}
 	bool const fits = d && !dark(config, whole[best][0], whole[best][1], 0, &ended, d) && !ended;
 	for (int i = 0; fits && i < DRAWN_PICTURES; i++) {
 		corner |= d->pictures[i].count && !d->pictures[i].x && !d->pictures[i].y && exactly(&d->pictures[i], *width, *height);
