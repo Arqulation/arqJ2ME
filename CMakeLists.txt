@@ -65,6 +65,11 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo)
 if(ipo)
 	set_property(TARGET arq_j2me PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+	# (CMake doesn't tell the link of a target that isn't optimized so itself. Clang has to know: only then does it have
+	# the linker make thread-local variables the way Android before 10 can load)
+	if(ANDROID)
+		target_link_options(arq_j2me INTERFACE -flto=thin)
+	endif()
 endif()
 
 # The headless runner: a program's output, and checks that save states replay exactly
